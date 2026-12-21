@@ -1,0 +1,204 @@
+import type { 单次模拟结果 } from '../批量合并循环/单次模拟'
+import { 创建随机, 生成邻居 } from './搜索'
+import type { 邻域配置 } from './搜索'
+import type { 候选, 优化线程回复, 优化线程请求, 优化结果, 优化进度 } from './类型'
+
+export interface 循环优化选项 {
+  心法: string
+  /** 模拟参数（不含测试循环） */
+  基础参数: Record<string, any>
+  /** 序列里出现的技能文本（含额外信息），序列用下标表示 */
+  词表: string[]
+  初始序列: number[]
+  邻域: 邻域配置
+  /** 主线程上把模拟结果算成秒伤（与面板同一口径） */
+  评分: (结果: 单次模拟结果) => number
+  预算毫秒: number
+  线程数: number
+  /** 束宽：同时保留的最好几条循环 */
+  束宽?: number
+  /** 不允许候选循环比原循环短超过这么多秒（防止靠删技能缩短战斗来抬秒伤）；undefined 表示不限制 */
+  最多缩短秒?: number
+  种子?: number
+  signal: AbortSignal
+  进度?: (进度: 优化进度, 最佳: 候选) => void
+}
+
+const 序列键 = (序列: number[]) => 序列.join(',')
+
+/** 取消时立即结束等待（被终止的 Worker 不会再回复） */
+const 可中止 = <T>(承诺: Promise<T>, signal: AbortSignal) =>
+  new Promise<T>((resolve, reject) => {
+    const 中止 = () => reject(signal.reason ?? new DOMException('已取消', 'AbortError'))
+    if (signal.aborted) return 中止()
+    signal.addEventListener('abort', 中止, { once: true })
+    承诺.then(resolve, reject).finally(() => signal.removeEventListener('abort', 中止))
+  })
+
+/** 启动若干个模拟 Worker 并完成初始化 */
+const 启动线程池 = async (选项: 循环优化选项) => {
+  const 线程: Worker[] = []
+  const 终止全部 = () => 线程.forEach((线) => 线.terminate())
+  try {
+    await Promise.all(
+      Array.from({ length: 选项.线程数 }, () => {
+        const 线 = new Worker(new URL('./worker.ts', import.meta.url))
+        线程.push(线)
+        return new Promise<void>((resolve, reject) => {
+          线.onmessage = ({ data }: MessageEvent<优化线程回复>) => {
+            if (data.类型 === '就绪') resolve()
+            else if (data.类型 === '初始化失败') reject(new Error(data.错误))
+          }
+          线.onerror = (事件) => reject(new Error(事件.message || '模拟线程加载失败'))
+          const 请求: 优化线程请求 = {
+            类型: '初始化',
+            心法: 选项.心法,
+            基础参数: 选项.基础参数,
+            词表: 选项.词表,
+          }
+          线.postMessage(请求)
+        })
+      }),
+    )
+  } catch (错误) {
+    终止全部()
+    throw 错误
+  }
+  return { 线程, 终止全部 }
+}
+
+const 评估一次 = (线: Worker, 编号: number, 序列: number[]) =>
+  new Promise<Extract<优化线程回复, { 类型: '结果' }>>((resolve, reject) => {
+    线.onmessage = ({ data }: MessageEvent<优化线程回复>) => {
+      if (data.类型 === '结果' && data.编号 === 编号) resolve(data)
+    }
+    线.onerror = (事件) => reject(new Error(事件.message || '模拟线程异常'))
+    const 请求: 优化线程请求 = { 类型: '评估', 编号, 序列 }
+    线.postMessage(请求)
+  })
+
+/**
+ * 循环优化：以现有模拟器为评分函数的束搜索（局部搜索）。
+ * 每个 Worker 空闲时就从当前最好的几条循环里挑一条，做一次随机小改动（交换 / 移动 / 插入 / 删除 / 替换）后模拟；
+ * 模拟失败（技能不能放、循环异常）的候选直接丢弃，所以结果一定是模拟器认可的合法循环。
+ */
+export const 运行循环优化 = async (选项: 循环优化选项): Promise<优化结果> => {
+  const { signal, 评分, 邻域, 预算毫秒 } = 选项
+  const 束宽 = Math.max(1, 选项.束宽 ?? 4)
+  const 随机 = 创建随机(选项.种子 ?? Date.now())
+  signal.throwIfAborted()
+
+  const 开始 = performance.now()
+  const 池 = 启动线程池(选项)
+  const { 线程, 终止全部 } = await 可中止(池, signal).catch((错误) => {
+    池.then(
+      (已启动) => 已启动.终止全部(),
+      () => undefined,
+    )
+    throw 错误
+  })
+  const 中止 = () => 终止全部()
+  signal.addEventListener('abort', 中止, { once: true })
+
+  let 编号 = 0
+  let 已评估 = 0
+  let 有效 = 0
+  let 模拟总毫秒 = 0
+  let 提升次数 = 0
+
+  const 打分 = (序列: number[], 回复: Extract<优化线程回复, { 类型: '结果' }>) => {
+    已评估++
+    模拟总毫秒 += 回复.用时
+    if (!回复.结果) return undefined
+    const 秒伤 = 评分(回复.结果)
+    if (!Number.isFinite(秒伤) || 秒伤 <= 0) return undefined
+    return { 序列, 键: 序列键(序列), 秒伤, 战斗时间: 回复.结果.战斗时间 } as 候选
+  }
+
+  try {
+    // 先在 Worker 里模拟一次当前循环，作为基准
+    const 基准回复 = await 可中止(评估一次(线程[0], 编号++, 选项.初始序列), signal)
+    const 基准 = 打分(选项.初始序列, 基准回复)
+    if (!基准)
+      throw new Error(基准回复.错误 ? `当前循环模拟异常：${基准回复.错误}` : '当前循环没有有效秒伤')
+    有效++
+
+    const 最短战斗时间 = 选项.最多缩短秒 === undefined ? 0 : 基准.战斗时间 - 选项.最多缩短秒
+    const 已见 = new Set<string>([基准.键])
+    let 束: 候选[] = [基准]
+    let 最佳 = 基准
+    let 上次进度 = 0
+
+    const 当前进度 = (): 优化进度 => {
+      const 用时毫秒 = performance.now() - 开始
+      return {
+        已评估,
+        有效,
+        无效: 已评估 - 有效,
+        用时毫秒,
+        基准秒伤: 基准.秒伤,
+        最佳秒伤: 最佳.秒伤,
+        最佳战斗时间: 最佳.战斗时间,
+        提升次数,
+        速度: 已评估 / Math.max(0.001, 用时毫秒 / 1000),
+        平均模拟毫秒: 已评估 ? 模拟总毫秒 / 已评估 : 0,
+      }
+    }
+
+    const 加入束 = (候: 候选) => {
+      if (候.战斗时间 < 最短战斗时间) return
+      有效++
+      if (候.秒伤 > 最佳.秒伤) {
+        最佳 = 候
+        提升次数++
+      }
+      if (束.length < 束宽 || 候.秒伤 > 束[束.length - 1].秒伤) {
+        束 = [...束, 候].sort((a, b) => b.秒伤 - a.秒伤).slice(0, 束宽)
+      }
+    }
+
+    const 挑选候选 = () => {
+      for (let 尝试 = 0; 尝试 < 50; 尝试++) {
+        // 偏向当前最好的循环
+        const 父 = 束[Math.floor(随机() * 随机() * 束.length)]
+        const 子 = 生成邻居(父.序列, 邻域, 随机)
+        if (!子) continue
+        const 键 = 序列键(子)
+        if (已见.has(键)) continue
+        已见.add(键)
+        return 子
+      }
+      return undefined
+    }
+
+    const 截止 = 开始 + 预算毫秒
+    const 工作 = async (线: Worker) => {
+      while (!signal.aborted && performance.now() < 截止) {
+        const 子 = 挑选候选()
+        if (!子) return
+        const 回复 = await 评估一次(线, 编号++, 子)
+        if (signal.aborted) return
+        const 候 = 打分(子, 回复)
+        if (候) 加入束(候)
+        if (performance.now() - 上次进度 > 250) {
+          上次进度 = performance.now()
+          选项.进度?.(当前进度(), 最佳)
+        }
+      }
+    }
+
+    await Promise.race([
+      Promise.all(线程.map(工作)),
+      new Promise<void>((resolve) =>
+        signal.addEventListener('abort', () => resolve(), { once: true }),
+      ),
+    ])
+
+    const 进度 = 当前进度()
+    选项.进度?.(进度, 最佳)
+    return { ...进度, 基准, 最佳, 已取消: signal.aborted }
+  } finally {
+    signal.removeEventListener('abort', 中止)
+    终止全部()
+  }
+}

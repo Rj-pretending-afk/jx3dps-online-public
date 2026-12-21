@@ -5,6 +5,7 @@ import { use心法数据 } from '@/心法模块/心法上下文'
 import { 延迟设定 } from '@/数据/常量'
 import CycleSimulatorContext from '../../../../context'
 import { 循环内容键 } from '../../../../use撤销循环'
+import { 延迟帧转毫秒 } from '../../../../自定义延迟'
 import type { 循环基础技能数据类型 } from '../../通用框架/类型定义/技能'
 import { 创建循环历史存储, 历史上限 } from './存储'
 import type { 循环历史快照 } from './存储'
@@ -91,7 +92,10 @@ function 循环历史面板({ 心法, 技能基础数据, 循环异常 }: 循环
     )
   }
 
-  const 延迟名称 = (值?: number) => 延迟设定.find((项) => 项.value === 值)?.label ?? '-'
+  const 延迟名称 = (值?: number) =>
+    值 === undefined
+      ? '-'
+      : (延迟设定.find((项) => 项.value === 值)?.label ?? `${延迟帧转毫秒(值)} ms`)
 
   return (
     <>

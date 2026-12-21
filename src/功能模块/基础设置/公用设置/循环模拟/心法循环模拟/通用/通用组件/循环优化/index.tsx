@@ -1,0 +1,397 @@
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Drawer,
+  InputNumber,
+  Progress,
+  Segmented,
+  Space,
+  Statistic,
+  Tooltip,
+  message,
+} from 'antd'
+import { useStore } from 'react-redux'
+import type { RootState } from '@/store'
+import { 延迟设定 } from '@/数据/常量'
+import { 创建循环秒伤评分器 } from '@/计算模块/计算函数'
+import { use心法数据 } from '@/心法模块/心法上下文'
+import CycleSimulatorContext from '../../../../context'
+import { 循环内容键 } from '../../../../use撤销循环'
+import { 生成实际技能序列 } from '../../通用函数'
+import type { 循环基础技能数据类型 } from '../../通用框架/类型定义/技能'
+import { 运行循环优化 } from './优化器'
+import { 计算差异 } from './搜索'
+import type { 差异项 } from './搜索'
+import type { 优化进度, 优化结果, 改动 } from './类型'
+import styles from './index.module.less'
+
+type 改动类型 = 改动['类型']
+const 全部改动: 改动类型[] = ['交换', '移动', '插入', '删除', '替换']
+const 改动说明: Record<改动类型, string> = {
+  交换: '交换相邻（最多隔 2 个）的两个技能',
+  移动: '把一个技能前后挪动几格',
+  插入: '插入一个循环里已有的技能',
+  删除: '删掉一个技能',
+  替换: '把一个技能换成循环里已有的另一个技能',
+}
+const 时间选项 = [
+  { label: '15 秒', value: 15 },
+  { label: '30 秒', value: 30 },
+  { label: '1 分钟', value: 60 },
+  { label: '2 分钟', value: 120 },
+]
+const 最大线程数 = Math.max(1, Math.min(16, navigator.hardwareConcurrency || 4))
+const 默认线程数 = Math.max(1, Math.min(8, 最大线程数 - 1))
+
+const 百分比 = (新: number, 旧: number) => (旧 > 0 ? ((新 - 旧) / 旧) * 100 : 0)
+
+/** 只展示改动附近的片段，前后各留几个技能作为上下文 */
+const 差异片段 = (差异: 差异项[], 上下文 = 2) => {
+  const 显示: boolean[] = Array.from({ length: 差异.length }, () => false)
+  差异.forEach((项, i) => {
+    if (项.类型 === '同') return
+    for (let k = Math.max(0, i - 上下文); k <= Math.min(差异.length - 1, i + 上下文); k++)
+      显示[k] = true
+  })
+  const 片段: { 起始: number; 项: 差异项[] }[] = []
+  let 原位置 = 0
+  差异.forEach((项, i) => {
+    if (显示[i]) {
+      const 上一个 = 片段[片段.length - 1]
+      if (上一个 && 显示[i - 1]) 上一个.项.push(项)
+      else 片段.push({ 起始: 原位置 + 1, 项: [项] })
+    }
+    if (项.类型 !== '增') 原位置++
+  })
+  return 片段
+}
+
+interface 循环优化属性 {
+  模拟信息: any
+  onClose: () => void
+}
+
+export default function 循环优化({ 模拟信息, onClose }: 循环优化属性) {
+  const 上下文 = useContext(CycleSimulatorContext)
+  const { cycle, setCycle, 模拟DPS结果, 加速值, 网络延迟, 自定义延迟毫秒 } = 上下文
+  const 心法 = use心法数据()
+  const store = useStore<RootState>()
+
+  const [时间预算, 设置时间预算] = useState(30)
+  const [线程数, 设置线程数] = useState(默认线程数)
+  const [允许改动, 设置允许改动] = useState<改动类型[]>(全部改动)
+  const [保持时长, 设置保持时长] = useState(true)
+  const [运行中, 设置运行中] = useState(false)
+  const [进度, 设置进度] = useState<优化进度>()
+  const [结果, 设置结果] = useState<优化结果 & { 起始键: string }>()
+  const [错误, 设置错误] = useState('')
+  const 控制器 = useRef<AbortController>()
+
+  useEffect(() => () => 控制器.current?.abort(), [])
+
+  // 词表：循环里出现过的每种「技能 + 额外信息」，序列用它的下标表示
+  const { 词表, 词条目, 初始序列 } = useMemo(() => {
+    const 文本列表 = 生成实际技能序列(cycle || [])
+    const 下标 = new Map<string, number>()
+    const 词表: string[] = []
+    const 词条目: 循环基础技能数据类型[] = []
+    const 初始序列 = 文本列表.map((文本, i) => {
+      let 词 = 下标.get(文本)
+      if (词 === undefined) {
+        词 = 词表.length
+        下标.set(文本, 词)
+        词表.push(文本)
+        词条目.push(cycle[i])
+      }
+      return 词
+    })
+    return { 词表, 词条目, 初始序列 }
+  }, [cycle])
+
+  const 延迟显示 =
+    自定义延迟毫秒 !== undefined
+      ? `${自定义延迟毫秒} ms`
+      : 延迟设定.find((项) => 项.value === 网络延迟)?.label || String(网络延迟)
+
+  const 可运行 = !!模拟信息?.模拟参数 && 初始序列.length >= 2 && 模拟信息?.循环执行结果 !== '异常'
+
+  const 开始 = async () => {
+    if (运行中 || !可运行) return
+    设置错误('')
+    设置结果(undefined)
+    设置进度(undefined)
+    const 当前控制器 = new AbortController()
+    控制器.current = 当前控制器
+    设置运行中(true)
+    const 起始键 = 循环内容键(cycle)
+    try {
+      // 模拟参数取自当前这次模拟，只替换技能序列；评分在主线程用同一份配装状态
+      const { 测试循环: _忽略, ...基础参数 } = 模拟信息.模拟参数
+      const 状态 = store.getState()
+      const 评分器 = 创建循环秒伤评分器({
+        奇穴数据: 上下文.奇穴信息,
+        秘籍信息: 上下文.秘籍信息,
+        增益启用: 上下文.增益启用,
+      })(undefined, () => 状态)
+      const 可编辑 = new Set(
+        词条目.map((项, i) => (项?.技能名称 === '换行' ? -1 : i)).filter((i) => i >= 0),
+      )
+      const 结果 = await 运行循环优化({
+        心法: 心法.名称,
+        基础参数: structuredClone(基础参数),
+        词表,
+        初始序列,
+        邻域: {
+          可编辑,
+          可插入: [...可编辑],
+          允许: Object.fromEntries(全部改动.map((类型) => [类型, 允许改动.includes(类型)])) as any,
+          最远移动: 6,
+        },
+        评分: (模拟) => 评分器(模拟.技能详情, 模拟.战斗时间),
+        预算毫秒: 时间预算 * 1000,
+        线程数,
+        最多缩短秒: 保持时长 ? 1 : undefined,
+        signal: 当前控制器.signal,
+        进度: (当前) => 设置进度(当前),
+      })
+      if (控制器.current === 当前控制器) 设置结果({ ...结果, 起始键 })
+    } catch (异常) {
+      if (当前控制器.signal.aborted) return
+      设置错误(异常 instanceof Error ? 异常.message : '优化失败')
+    } finally {
+      if (控制器.current === 当前控制器) {
+        设置运行中(false)
+      }
+    }
+  }
+
+  const 取消 = () => {
+    控制器.current?.abort()
+    设置运行中(false)
+  }
+
+  const 差异 = useMemo(() => (结果 ? 计算差异(结果.基准.序列, 结果.最佳.序列) : []), [结果])
+  const 片段 = useMemo(() => 差异片段(差异), [差异])
+  const 有提升 = !!结果 && 结果.最佳.秒伤 > 结果.基准.秒伤
+  const 循环已变化 = !!结果 && 结果.起始键 !== 循环内容键(cycle)
+  const 基准偏差 =
+    结果 && 模拟DPS结果?.秒伤 && !循环已变化
+      ? Math.abs(百分比(结果.基准.秒伤, 模拟DPS结果.秒伤))
+      : 0
+
+  const 应用 = () => {
+    if (!结果 || !有提升) return
+    // 词条目保存的是原循环里的技能对象（含额外信息），直接拼回去
+    setCycle(结果.最佳.序列.map((词) => 词条目[词]))
+    message.success(`已应用优化结果：秒伤 ${结果.基准.秒伤} → ${结果.最佳.秒伤}，可按 Ctrl+Z 撤销`)
+    onClose()
+  }
+
+  const 显示词 = (词: number) => {
+    const 条目 = 词条目[词]
+    const 额外 = 条目?.额外信息 ? JSON.stringify(条目.额外信息) : ''
+    return (
+      <Tooltip title={额外 ? `${条目?.技能名称} ${额外}` : undefined}>
+        <span>
+          {条目?.图标 ? <img className={styles.图标} src={条目.图标} alt='' /> : null}
+          {条目?.技能名称}
+          {额外 ? '*' : ''}
+        </span>
+      </Tooltip>
+    )
+  }
+
+  const 时间进度 = 进度 ? Math.min(100, (进度.用时毫秒 / (时间预算 * 1000)) * 100) : 0
+
+  return (
+    <Drawer
+      title='循环优化'
+      open
+      width='min(760px, 100vw)'
+      maskClosable={!运行中}
+      onClose={() => {
+        取消()
+        onClose()
+      }}
+    >
+      <div className={styles.容器}>
+        <Alert
+          type='info'
+          showIcon
+          message='在当前循环附近随机做小改动（交换、移动、插入、删除、替换），用模拟器算出秒伤，保留最好的几条继续改。'
+          description={`使用当前加速值 ${加速值}、延迟 ${延迟显示}、奇穴秘籍和增益。模拟失败（技能放不出、循环异常）的改动会被丢弃。结果是近似最优，时间越长通常越好；每次运行的随机路线不同。`}
+        />
+        <div className={styles.设置}>
+          <div className={styles.设置项}>
+            <span className={styles.标签}>搜索时间</span>
+            <Segmented
+              size='small'
+              options={时间选项}
+              value={时间预算}
+              disabled={运行中}
+              onChange={(值) => 设置时间预算(Number(值))}
+            />
+          </div>
+          <div className={styles.设置项}>
+            <span className={styles.标签}>并行线程</span>
+            <InputNumber
+              size='small'
+              min={1}
+              max={最大线程数}
+              precision={0}
+              value={线程数}
+              disabled={运行中}
+              onChange={(值) => 设置线程数(Number(值) || 1)}
+            />
+          </div>
+          <div className={styles.设置项}>
+            <span className={styles.标签}>允许的改动</span>
+            <Checkbox.Group
+              disabled={运行中}
+              value={允许改动}
+              onChange={(值) => 设置允许改动(值 as 改动类型[])}
+              options={全部改动.map((类型) => ({
+                value: 类型,
+                label: <Tooltip title={改动说明[类型]}>{类型}</Tooltip>,
+              }))}
+            />
+          </div>
+          <div className={styles.设置项}>
+            <Tooltip title='删技能会让战斗变短，秒伤看起来更高但打的总量变少。勾选后，比原循环短 1 秒以上的结果不算数。'>
+              <Checkbox
+                checked={保持时长}
+                disabled={运行中}
+                onChange={(e) => 设置保持时长(e.target.checked)}
+              >
+                战斗时长不缩短（容差 1 秒）
+              </Checkbox>
+            </Tooltip>
+          </div>
+        </div>
+        <Space>
+          {运行中 ? (
+            <Button danger onClick={取消}>
+              取消
+            </Button>
+          ) : (
+            <Tooltip title={可运行 ? undefined : '需要至少 2 个技能且当前循环能正常模拟'}>
+              <Button type='primary' onClick={开始} disabled={!可运行 || !允许改动.length}>
+                {结果 ? '重新优化' : '开始优化'}
+              </Button>
+            </Tooltip>
+          )}
+          <span className={styles.说明}>
+            当前循环 {初始序列.length} 个技能，{词表.length} 种
+          </span>
+        </Space>
+
+        {(运行中 || 进度) && (
+          <div className={styles.进度}>
+            <Progress
+              percent={Math.round(时间进度)}
+              status={运行中 ? 'active' : 'normal'}
+              showInfo={false}
+            />
+            {进度 ? (
+              <div className={styles.说明}>
+                已模拟 {进度.已评估} 条（有效 {进度.有效}）· {进度.速度.toFixed(1)} 条/秒 · 单次模拟{' '}
+                {进度.平均模拟毫秒.toFixed(0)} ms · 最佳 {进度.最佳秒伤}
+                {进度.最佳秒伤 > 进度.基准秒伤
+                  ? `（+${进度.最佳秒伤 - 进度.基准秒伤}，+${百分比(进度.最佳秒伤, 进度.基准秒伤).toFixed(2)}%）`
+                  : ''}
+              </div>
+            ) : (
+              <div className={styles.说明}>正在启动模拟线程…</div>
+            )}
+          </div>
+        )}
+
+        {错误 && <Alert type='error' showIcon message={错误} />}
+
+        {结果 && (
+          <div className={styles.结果}>
+            {基准偏差 > 0.1 && (
+              <Alert
+                type='warning'
+                showIcon
+                message={`优化器算出的当前循环秒伤（${结果.基准.秒伤}）与面板（${模拟DPS结果.秒伤}）相差 ${基准偏差.toFixed(2)}%，该心法可能有额外的模拟步骤，结果仅供参考。`}
+              />
+            )}
+            {循环已变化 && (
+              <Alert
+                type='warning'
+                showIcon
+                message='优化开始后循环被改动过，应用会覆盖这些改动（仍可撤销）。'
+              />
+            )}
+            <Space size='large' wrap>
+              <Statistic title='当前秒伤' value={结果.基准.秒伤} />
+              <Statistic
+                title='优化后秒伤'
+                value={结果.最佳.秒伤}
+                valueStyle={有提升 ? { color: '#389e0d' } : undefined}
+                suffix={
+                  有提升 ? (
+                    <span className={styles.增益}>
+                      +{结果.最佳.秒伤 - 结果.基准.秒伤}（+
+                      {百分比(结果.最佳.秒伤, 结果.基准.秒伤).toFixed(2)}%）
+                    </span>
+                  ) : null
+                }
+              />
+              <Statistic
+                title='战斗时间'
+                value={`${结果.基准.战斗时间.toFixed(2)} → ${结果.最佳.战斗时间.toFixed(2)} 秒`}
+              />
+            </Space>
+            <div className={styles.说明}>
+              {结果.已取消 ? '已取消，' : ''}共模拟 {结果.已评估} 条（有效 {结果.有效}），用时{' '}
+              {(结果.用时毫秒 / 1000).toFixed(1)} 秒，{结果.速度.toFixed(1)} 条/秒，最佳结果刷新{' '}
+              {结果.提升次数} 次。
+            </div>
+            {有提升 ? (
+              <>
+                <div className={styles.标题}>
+                  改动（删 {差异.filter((项) => 项.类型 === '删').length} / 增{' '}
+                  {差异.filter((项) => 项.类型 === '增').length}）
+                </div>
+                <div className={styles.差异}>
+                  {片段.map((段, i) => (
+                    <div key={i} className={styles.片段}>
+                      <span className={styles.位置}>第 {段.起始} 个起</span>
+                      {段.项.map((项, k) => (
+                        <span
+                          key={k}
+                          className={
+                            项.类型 === '增' ? styles.增 : 项.类型 === '删' ? styles.删 : styles.同
+                          }
+                        >
+                          {项.类型 === '增' ? '+' : 项.类型 === '删' ? '−' : ''}
+                          {显示词(项.词)}
+                        </span>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+                <Space>
+                  <Button type='primary' onClick={应用}>
+                    应用到循环
+                  </Button>
+                  <span className={styles.说明}>应用后可 Ctrl+Z 撤销，循环历史会自动记录</span>
+                </Space>
+              </>
+            ) : (
+              <Alert
+                type='info'
+                showIcon
+                message='这次没有找到秒伤更高的循环，可以延长搜索时间或放开更多改动类型再试。'
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </Drawer>
+  )
+}

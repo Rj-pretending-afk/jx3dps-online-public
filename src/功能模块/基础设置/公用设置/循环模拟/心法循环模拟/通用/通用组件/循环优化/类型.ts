@@ -1,0 +1,49 @@
+import type { 单次模拟结果 } from '../批量合并循环/单次模拟'
+
+export type 优化线程请求 =
+  | { 类型: '初始化'; 心法: string; 基础参数: Record<string, any>; 词表: string[] }
+  | { 类型: '评估'; 编号: number; 序列: number[] }
+
+export type 优化线程回复 =
+  | { 类型: '就绪' }
+  | { 类型: '初始化失败'; 错误: string }
+  | { 类型: '结果'; 编号: number; 结果?: 单次模拟结果; 错误?: string; 用时: number }
+
+/** 一次改动：位置都指改动前序列中的下标 */
+export type 改动 =
+  | { 类型: '交换'; 甲: number; 乙: number }
+  | { 类型: '移动'; 从: number; 到: number }
+  | { 类型: '插入'; 位置: number; 词: number }
+  | { 类型: '删除'; 位置: number }
+  | { 类型: '替换'; 位置: number; 词: number }
+
+export interface 候选 {
+  序列: number[]
+  键: string
+  秒伤: number
+  /** 秒 */
+  战斗时间: number
+}
+
+export interface 优化进度 {
+  已评估: number
+  有效: number
+  无效: number
+  用时毫秒: number
+  基准秒伤: number
+  最佳秒伤: number
+  最佳战斗时间: number
+  /** 最佳结果被刷新的次数 */
+  提升次数: number
+  /** 每秒评估数 */
+  速度: number
+  /** 单次模拟平均耗时（毫秒，Worker 内） */
+  平均模拟毫秒: number
+}
+
+export interface 优化结果 extends 优化进度 {
+  基准: 候选
+  最佳: 候选
+  /** 被用户取消（仍返回取消前的最佳结果） */
+  已取消: boolean
+}

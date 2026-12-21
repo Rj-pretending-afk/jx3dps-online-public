@@ -8,12 +8,11 @@ import {
   Menu,
   message,
   Modal,
-  Select,
   Tooltip,
 } from 'antd'
 import React, { lazy, Suspense, useContext, useId, useMemo, useState } from 'react'
 import { useAppSelector } from '@/hooks'
-import { 延迟设定 } from '@/数据/常量'
+import 延迟选择 from './延迟选择'
 import 秘籍选择抽屉 from '@/功能模块/基础设置/公用设置/秘籍选择/drawer'
 import 团队增益快照 from '../../../通用/通用组件/团队增益快照'
 import { 判断有无橙武循环数据, 生成实际技能序列, 获取实际技能数据 } from '../../../通用/通用函数'
@@ -24,7 +23,7 @@ import CycleSimulatorContext from '../../../../context'
 import { 曲线数据点 } from '../战斗曲线弹窗/use战斗曲线'
 import 循环草稿 from '../循环草稿'
 import 循环历史 from '../循环历史'
-import { RedoOutlined, UndoOutlined } from '@ant-design/icons'
+import { RedoOutlined, ThunderboltOutlined, UndoOutlined } from '@ant-design/icons'
 import 异步内容 from '@/功能模块/功能说明/异步内容'
 import type { 批量模拟配置 as 批量模拟配置类型 } from '../批量合并循环/类型'
 import { 转换快速导入循环, 快速导入循环类型 } from '../../通用函数'
@@ -32,6 +31,7 @@ import { use心法数据 } from '@/心法模块/心法上下文'
 import { 模拟器配置环境, 读取心法配置, 复用心法配置, 获取模拟参数配置 } from '../心法配置/环境'
 
 const 批量合并循环 = lazy(() => import('../批量合并循环'))
+const 循环优化 = lazy(() => import('../循环优化'))
 
 const 加载模拟器引导 = () => import('@/功能模块/新手引导/模拟器引导')
 
@@ -104,6 +104,8 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
     可重做,
     显示技能伤害,
     更新显示技能伤害,
+    自定义延迟毫秒,
+    设置自定义延迟毫秒,
   } = useContext(CycleSimulatorContext)
 
   const 自定义循环 = useAppSelector((state) => state?.data?.自定义循环列表)
@@ -115,6 +117,7 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
   const [手动导入展示, 设置手动导入展示] = useState(false)
   const [导入文本, 设置导入文本] = useState('')
   const [批量合并展示, 设置批量合并展示] = useState(false)
+  const [优化展示, 设置优化展示] = useState(false)
   const 工具区域编号 = useId()
 
   const 批量默认循环 = 心法数据.计算循环.filter((循环) => 循环.多挡位序列配置)
@@ -334,12 +337,11 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
         </div>
         <div className={styles.btnItem}>
           <span className={styles.btnLabel}>延迟</span>
-          <Select
-            size='small'
-            className={styles.select}
-            value={网络延迟}
-            onChange={更新网络延迟}
-            options={延迟设定}
+          <延迟选择
+            网络延迟={网络延迟}
+            更新网络延迟={更新网络延迟}
+            自定义延迟毫秒={自定义延迟毫秒}
+            设置自定义延迟毫秒={设置自定义延迟毫秒}
           />
         </div>
         <div className={styles.btnItem}>
@@ -380,6 +382,16 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
             disabled={!可重做}
             onClick={() => 重做循环?.()}
           />
+        </Tooltip>
+        <Tooltip title='自动搜索秒伤更高的循环（按当前加速和延迟）'>
+          <Button
+            size='small'
+            icon={<ThunderboltOutlined />}
+            disabled={!模拟信息?.模拟参数 || cycle?.length < 2 || 模拟信息?.循环执行结果 === '异常'}
+            onClick={() => 设置优化展示(true)}
+          >
+            优化
+          </Button>
         </Tooltip>
         <循环历史
           技能基础数据={模拟信息.技能基础数据}
@@ -487,6 +499,11 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
         open={秘籍选择抽屉展示}
         onClose={() => 更新秘籍选择抽屉展示(false)}
       />
+      {优化展示 && (
+        <Suspense fallback={null}>
+          <循环优化 模拟信息={模拟信息} onClose={() => 设置优化展示(false)} />
+        </Suspense>
+      )}
       {批量合并展示 && 批量模拟配置 && (
         <Suspense fallback={null}>
           <批量合并循环

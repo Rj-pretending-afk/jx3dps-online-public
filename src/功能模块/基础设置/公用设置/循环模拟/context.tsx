@@ -33,6 +33,9 @@ interface CycleSimulatorContextProps {
   更新加速值: (e: number) => void
   网络延迟: number
   更新网络延迟: (e: number) => void
+  // 自定义毫秒延迟：选中时为毫秒数（网络延迟同步为换算后的帧数），选中预设档位时为 undefined
+  自定义延迟毫秒?: number
+  设置自定义延迟毫秒: (毫秒: number) => void
   启用团队增益快照: boolean
   更新启用团队增益快照: (e: boolean) => void
   团队快照容器: HTMLDivElement | null

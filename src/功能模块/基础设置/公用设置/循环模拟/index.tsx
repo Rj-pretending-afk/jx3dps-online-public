@@ -18,6 +18,7 @@ import { 默认方案名称 } from './心法循环模拟/通用/通用组件/副
 import { use报告引导界面 } from '@/功能模块/新手引导/界面状态'
 import { use撤销循环 } from './use撤销循环'
 import type { 日志伤害项 } from '@/计算模块/计算函数'
+import { 保存选中自定义延迟, 毫秒转延迟帧, 读取选中自定义延迟 } from './自定义延迟'
 
 const 显示技能伤害缓存键 = '循环模拟显示技能伤害'
 import './index.css'
@@ -103,7 +104,19 @@ function 循环模拟() {
   const 大橙武模拟 =
     !!useAppSelector((state) => state?.data?.装备信息?.装备增益)?.大橙武特效 || false
   const [加速值, 更新加速值] = useState<number>(0)
-  const [网络延迟, 更新网络延迟] = useState<number>(0)
+  const [网络延迟, 设置网络延迟] = useState<number>(0)
+  // 选中自定义延迟（毫秒）时记录毫秒数；选中预设档位时为 undefined
+  const [自定义延迟毫秒, 设置自定义延迟毫秒状态] = useState<number | undefined>(undefined)
+  const 更新网络延迟 = useCallback((延迟: number) => {
+    设置网络延迟(延迟)
+    设置自定义延迟毫秒状态(undefined)
+    保存选中自定义延迟(undefined)
+  }, [])
+  const 设置自定义延迟毫秒 = useCallback((毫秒: number) => {
+    设置网络延迟(毫秒转延迟帧(毫秒))
+    设置自定义延迟毫秒状态(毫秒)
+    保存选中自定义延迟(毫秒)
+  }, [])
   const [启用团队增益快照, 更新启用团队增益快照] = useState<boolean>(true)
   const [高亮团队快照, 更新高亮团队快照] = useState<string[]>([])
   const [奇穴信息, 更新奇穴信息] = useState<string[]>([])
@@ -152,7 +165,15 @@ function 循环模拟() {
       更新奇穴信息(外部奇穴信息)
       更新加速值(最终加速值)
       更新秘籍信息(外部秘籍信息)
-      更新网络延迟(外部延迟)
+      // 上次选过自定义毫秒延迟则沿用，否则跟随外部延迟档位
+      const 已选自定义延迟 = 读取选中自定义延迟()
+      if (已选自定义延迟 !== undefined) {
+        设置网络延迟(毫秒转延迟帧(已选自定义延迟))
+        设置自定义延迟毫秒状态(已选自定义延迟)
+      } else {
+        设置网络延迟(外部延迟)
+        设置自定义延迟毫秒状态(undefined)
+      }
       更新增益启用(外部增益启用)
     } else {
       更新日志信息([])
@@ -261,6 +282,8 @@ function 循环模拟() {
                 更新加速值,
                 网络延迟,
                 更新网络延迟,
+                自定义延迟毫秒,
+                设置自定义延迟毫秒,
                 启用团队增益快照,
                 更新启用团队增益快照,
                 奇穴信息,
