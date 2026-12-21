@@ -365,7 +365,7 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
           </Tooltip>
         </div>
         {前置操作}
-        <Tooltip title='撤销（Ctrl+Z）'>
+        <Tooltip title='撤销（Ctrl+Z，最多 50 步）'>
           <Button
             size='small'
             icon={<UndoOutlined />}

@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import type { 循环基础技能数据类型 } from './心法循环模拟/通用/通用框架/类型定义/技能'
 
 /** 撤销栈最多保留的步数 */
-const 最大步数 = 200
+const 最大步数 = 50
 /** 拖入技能后，等待技能按钮完成添加的最长时间（部分技能会先弹窗选择段数） */
 const 待插入有效毫秒 = 30000
 

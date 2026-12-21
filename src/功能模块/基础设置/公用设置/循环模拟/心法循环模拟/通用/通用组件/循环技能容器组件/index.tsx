@@ -5,12 +5,56 @@ import { 循环基础技能数据类型 } from '../../通用框架/类型定义/
 import 循环技能显示组件 from '../循环技能显示组件'
 import { Buff枚举 } from '../../通用框架/类型定义/Buff'
 import styles from './index.module.less'
-import { useContext, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import CycleSimulatorContext from '@/功能模块/基础设置/公用设置/循环模拟/context'
 import { 复制循环技能 } from '../../通用函数'
 import { use技能拖入, 计算插入位置 } from './技能拖入'
 import { 技能伤害映射Context, 计算技能伤害映射 } from './技能伤害'
+import { use拖动预览 } from './拖动预览/use拖动预览'
+import { 拖动删除区, 拖动预览提示 } from './拖动预览'
 import './index.css'
+
+/** 把 从 位置的技能挪到 到 位置之前（两个位置都指挪动前的下标） */
+const 移动技能 = <T,>(列表: T[], 从: number, 到: number): T[] => {
+  const 结果 = [...列表]
+  const [项] = 结果.splice(从, 1)
+  结果.splice(到 > 从 ? 到 - 1 : 到, 0, 项)
+  return 结果
+}
+
+/** 拖动中的循环技能现在排在哪个技能前面（返回那个技能的循环下标；排在本轮最后时返回最后一个技能下标 + 1） */
+const 计算拖动目标 = (元素: HTMLElement): number | null => {
+  const 下标 = (节点: Element | null) => {
+    const 值 = (节点 as HTMLElement | null)?.dataset?.cycleIndex
+    return 值 === undefined ? undefined : Number(值)
+  }
+  let 下一个 = 元素.nextElementSibling
+  while (下一个 && 下标(下一个) === undefined) 下一个 = 下一个.nextElementSibling
+  if (下一个) return 下标(下一个) as number
+  let 上一个 = 元素.previousElementSibling
+  while (上一个 && 下标(上一个) === undefined) 上一个 = 上一个.previousElementSibling
+  if (上一个) return (下标(上一个) as number) + 1
+  return null
+}
+
+/** 技能栏按钮只有图标，按按钮下面的技能名找到对应的技能数据 */
+const 查找技能栏技能 = (图标: HTMLElement, 技能基础数据: any[] | undefined) => {
+  let 节点: HTMLElement | null = 图标
+  let 名称 = ''
+  for (let i = 0; i < 6 && 节点; i++) {
+    const 文本 = 节点.querySelector?.('.cycle-add-btn-text')
+    if (文本) {
+      名称 = 文本.textContent?.trim() || ''
+      break
+    }
+    节点 = 节点.parentElement
+  }
+  if (!名称 || !技能基础数据?.length) return undefined
+  return (
+    技能基础数据.find((技能) => 技能?.技能名称 === 名称) ||
+    技能基础数据.find((技能) => (技能?.技能原始名称 || 技能?.技能名称) === 名称)
+  )
+}
 
 interface 循环技能容器组件类型 {
   处理循环结果对象: {
@@ -67,6 +111,18 @@ const 循环技能容器组件: React.FC<循环技能容器组件类型> = (prop
     height: number
   } | null>(null)
 
+  // —— 拖动时实时预估秒伤 ——
+  const 预览 = use拖动预览(模拟信息)
+  const 技能栏预览中 = useRef(false)
+  const 技能栏预览位置 = useRef<number | null>(null)
+
+  const 结束技能栏预览 = () => {
+    if (!技能栏预览中.current) return
+    技能栏预览中.current = false
+    技能栏预览位置.current = null
+    预览.结束()
+  }
+
   const 处理拖入 = (事件: React.DragEvent<HTMLDivElement>, 放下: boolean) => {
     const 源 = 拖拽源()
     if (!源 || !容器.current) return
@@ -75,9 +131,18 @@ const 循环技能容器组件: React.FC<循环技能容器组件类型> = (prop
     const 结果 = 计算插入位置(容器.current, 事件.clientX, 事件.clientY, cycle?.length || 0)
     if (!放下) {
       设置插入指示(结果.指示)
+      if (!技能栏预览中.current) 技能栏预览中.current = 预览.开始()
+      if (技能栏预览中.current && 技能栏预览位置.current !== 结果.位置) {
+        技能栏预览位置.current = 结果.位置
+        const 技能 = 查找技能栏技能(源, 模拟信息?.技能基础数据)
+        const 列表 = [...(cycle || [])]
+        if (技能) 列表.splice(结果.位置, 0, 技能)
+        预览.请求(技能 ? 列表 : null, `插入${技能?.技能名称 || ''}`)
+      }
       return
     }
     设置插入指示(null)
+    结束技能栏预览()
     清除拖拽源()
     设置待插入位置?.(结果.位置)
     // 交给技能按钮自己的点击逻辑添加（保留各心法的禁用判断、段数弹窗等）
@@ -93,7 +158,63 @@ const 循环技能容器组件: React.FC<循环技能容器组件类型> = (prop
     [显示技能伤害, 处理循环结果对象, 日志伤害列表],
   )
 
+  // 拖动取消（Esc / 拖到页面外）时也收起预览
+  useEffect(() => {
+    const 结束 = () => window.setTimeout(结束技能栏预览, 0)
+    document.addEventListener('dragend', 结束)
+    return () => document.removeEventListener('dragend', 结束)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // —— 循环内拖动：实时预估 + 拖出到删除区 ——
+  const 拖动源索引 = useRef<number | null>(null)
+  const 拖动目标 = useRef<number | null>(null)
+  const 删除命中 = useRef(false)
+  const [循环内拖动中, 设置循环内拖动中] = useState(false)
+  const [悬停删除区, 设置悬停删除区] = useState(false)
+
+  const 预览拖动位置 = () => {
+    const 源 = 拖动源索引.current
+    const 到 = 拖动目标.current
+    if (源 === null || 到 === null || 到 === 源 || 到 === 源 + 1) {
+      预览.请求(null, '移动')
+      return
+    }
+    预览.请求(移动技能(cycle || [], 源, 到), `移到第 ${到 > 源 ? 到 : 到 + 1} 个`)
+  }
+
+  const 开始循环内拖动 = (事件: any) => {
+    更新循环技能拖拽中(true)
+    const 索引 = Number(事件?.item?.dataset?.cycleIndex)
+    拖动源索引.current = Number.isFinite(索引) ? 索引 : null
+    拖动目标.current = null
+    删除命中.current = false
+    设置循环内拖动中(true)
+    预览.开始()
+  }
+
+  const 循环内拖动变化 = (事件: any) => {
+    if (!事件?.item) return
+    拖动目标.current = 计算拖动目标(事件.item)
+    if (!删除命中.current) 预览拖动位置()
+  }
+
+  const 结束循环内拖动 = () => {
+    更新循环技能拖拽中(false)
+    设置循环内拖动中(false)
+    设置悬停删除区(false)
+    预览.结束()
+    const 源 = 拖动源索引.current
+    拖动源索引.current = null
+    if (删除命中.current && 源 !== null) {
+      删除命中.current = false
+      删除循环技能(源)
+    }
+  }
+
   const 拖拽更新循环 = (newList, type) => {
+    // 拖到删除区时，由拖动结束统一删除，不再按拖动中的位置重排
+    if (删除命中.current) return
     if (type == '轮次内') {
       // ReactSortable 在 choose/unchoose/update 时都会触发 setList，
       // 其中 choose/unchoose 只翻转 chosen 标志、不改变顺序；
@@ -234,6 +355,28 @@ const 循环技能容器组件: React.FC<循环技能容器组件类型> = (prop
 
   return (
     <技能伤害映射Context.Provider value={技能伤害映射}>
+      <拖动预览提示 预览={预览.预览} />
+      <拖动删除区
+        显示={循环内拖动中}
+        悬停={悬停删除区}
+        进入={() => {
+          设置悬停删除区(true)
+          const 源 = 拖动源索引.current
+          if (源 !== null) {
+            const 列表 = [...(cycle || [])]
+            const [被删] = 列表.splice(源, 1)
+            预览.请求(列表, `删除${被删?.技能名称 || ''}`)
+          }
+        }}
+        离开={() => {
+          设置悬停删除区(false)
+          预览拖动位置()
+        }}
+        放下={() => {
+          删除命中.current = true
+          设置悬停删除区(false)
+        }}
+      />
       <div
         ref={容器}
         className={styles.wrap}
@@ -247,7 +390,10 @@ const 循环技能容器组件: React.FC<循环技能容器组件类型> = (prop
         }
         onDragOver={(e) => 处理拖入(e, false)}
         onDragLeave={(e) => {
-          if (!容器.current?.contains(e.relatedTarget as Node)) 设置插入指示(null)
+          if (!容器.current?.contains(e.relatedTarget as Node)) {
+            设置插入指示(null)
+            结束技能栏预览()
+          }
         }}
         onDrop={(e) => 处理拖入(e, true)}
       >
@@ -271,8 +417,9 @@ const 循环技能容器组件: React.FC<循环技能容器组件类型> = (prop
                   className={styles.settingTurnDrop}
                   animation={150}
                   draggable={'.cycle-simulator-setting-skill-drag'}
-                  onStart={() => 更新循环技能拖拽中(true)}
-                  onEnd={() => 更新循环技能拖拽中(false)}
+                  onStart={开始循环内拖动}
+                  onChange={循环内拖动变化}
+                  onEnd={结束循环内拖动}
                 >
                   {(轮次 || []).map((item) => {
                     let 前一个技能 = 找到上一个实际技能(item?.index)
