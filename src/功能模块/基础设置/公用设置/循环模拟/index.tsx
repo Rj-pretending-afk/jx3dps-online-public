@@ -6,7 +6,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, Tooltip } from 'antd'
 import { use心法数据 } from '@/心法模块/心法上下文'
 import { 数据埋点 } from '@/工具函数/tools/log'
-import { 循环基础技能数据类型 } from './心法循环模拟/通用/通用框架/类型定义/技能'
 import { useAppSelector } from '@/hooks'
 import CycleSimulatorContext, { 战斗曲线联动Provider } from './context'
 import { 循环日志数据类型 } from './心法循环模拟/通用/通用框架/类型定义/模拟'
@@ -17,6 +16,7 @@ import { 计算增益数据中加速值 } from '@/工具函数/data'
 import { 注册行为, 注销行为 } from '@/桌宠/工具/行为注册表'
 import { 默认方案名称 } from './心法循环模拟/通用/通用组件/副本事件编辑器/utils'
 import { use报告引导界面 } from '@/功能模块/新手引导/界面状态'
+import { use撤销循环 } from './use撤销循环'
 import './index.css'
 
 const 北傲诀循环模拟 = React.lazy(() => import('./心法循环模拟/北傲诀'))
@@ -78,7 +78,7 @@ function 循环模拟() {
     计算结果技能列表: [],
   })
   const [模拟器弹窗展示, 更新模拟器弹窗展示] = useState<boolean>(false)
-  const [cycle, setCycle] = useState<循环基础技能数据类型[]>([])
+  const { cycle, setCycle, 撤销, 重做, 重置循环, 可撤销, 可重做 } = use撤销循环()
   use报告引导界面('模拟器打开', 模拟器弹窗展示)
   const [自定义循环保存弹窗, 设置自定义循环保存弹窗] = useState<boolean>(false)
   const 大橙武模拟 =
@@ -138,7 +138,7 @@ function 循环模拟() {
     } else {
       更新日志信息([])
       更新模拟器弹窗展示(false)
-      setCycle([])
+      重置循环()
       更新模拟DPS结果({
         秒伤: 0,
         总伤: 0,
@@ -147,6 +147,31 @@ function 循环模拟() {
       })
     }
   }, [模拟器弹窗展示, 外部奇穴信息, 外部加速值, 外部秘籍信息, 增益数据, 外部增益启用])
+
+  // 快捷键：Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做（输入框内保留浏览器默认行为）
+  useEffect(() => {
+    if (!模拟器弹窗展示) return
+    const 按键 = (事件: KeyboardEvent) => {
+      if (!(事件.ctrlKey || 事件.metaKey) || 事件.altKey) return
+      const 目标 = 事件.target as HTMLElement | null
+      if (
+        目标 &&
+        (目标.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(目标.tagName))
+      ) {
+        return
+      }
+      const 键 = 事件.key.toLowerCase()
+      if (键 === 'z' && !事件.shiftKey) {
+        事件.preventDefault()
+        撤销()
+      } else if (键 === 'y' || (键 === 'z' && 事件.shiftKey)) {
+        事件.preventDefault()
+        重做()
+      }
+    }
+    window.addEventListener('keydown', 按键)
+    return () => window.removeEventListener('keydown', 按键)
+  }, [模拟器弹窗展示, 撤销, 重做])
 
   const 打开循环模拟器 = useCallback(() => {
     更新模拟器弹窗展示(true)
@@ -202,6 +227,10 @@ function 循环模拟() {
                 更新模拟器弹窗展示,
                 cycle,
                 setCycle,
+                撤销循环: 撤销,
+                重做循环: 重做,
+                可撤销,
+                可重做,
                 大橙武模拟,
                 加速值,
                 更新加速值,

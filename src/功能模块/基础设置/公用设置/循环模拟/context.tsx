@@ -15,6 +15,11 @@ interface CycleSimulatorContextProps {
   更新模拟器弹窗展示: (e: boolean) => void
   cycle: any[]
   setCycle: (e: 循环基础技能数据类型[]) => void
+  // 循环编辑的撤销 / 重做
+  撤销循环: () => boolean
+  重做循环: () => boolean
+  可撤销: boolean
+  可重做: boolean
   大橙武模拟: boolean
   加速值: number
   更新加速值: (e: number) => void
