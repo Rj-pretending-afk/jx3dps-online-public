@@ -3,6 +3,8 @@ import type { 循环基础技能数据类型 } from './心法循环模拟/通用
 
 /** 撤销栈最多保留的步数 */
 const 最大步数 = 200
+/** 拖入技能后，等待技能按钮完成添加的最长时间（部分技能会先弹窗选择段数） */
+const 待插入有效毫秒 = 30000
 
 /** 只比较技能名称和额外信息，忽略展示用的附加字段，避免拖拽等操作产生空记录 */
 export const 循环内容键 = (循环: 循环基础技能数据类型[]) =>
@@ -26,9 +28,28 @@ export function use撤销循环() {
     设置栈状态({ 可撤销: 过去.current.length > 0, 可重做: 未来.current.length > 0 })
   }, [])
 
+  // 从技能栏拖入时：技能按钮自身的点击逻辑会把技能追加到末尾，这里把它挪到拖放的位置
+  const 待插入 = useRef<{ 位置: number; 截止: number } | null>(null)
+  const 设置待插入位置 = useCallback((位置: number | null) => {
+    待插入.current = 位置 === null ? null : { 位置, 截止: Date.now() + 待插入有效毫秒 }
+  }, [])
+
   const setCycle = useCallback(
     (下一个: 循环基础技能数据类型[]) => {
-      const 新循环 = 下一个 || []
+      let 新循环 = 下一个 || []
+      const 插入 = 待插入.current
+      待插入.current = null
+      if (
+        插入 &&
+        Date.now() < 插入.截止 &&
+        新循环.length === 当前.current.length + 1 &&
+        插入.位置 < 当前.current.length &&
+        循环内容键(新循环.slice(0, -1)) === 循环内容键(当前.current)
+      ) {
+        const 位置 = Math.max(0, 插入.位置)
+        const 新技能 = 新循环[新循环.length - 1]
+        新循环 = [...新循环.slice(0, 位置), 新技能, ...新循环.slice(位置, -1)]
+      }
       if (循环内容键(新循环) === 循环内容键(当前.current)) {
         // 内容相同：只更新引用（保留拖拽等组件需要的对象），不记录
         当前.current = 新循环
@@ -65,5 +86,5 @@ export function use撤销循环() {
     同步([])
   }, [同步])
 
-  return { cycle, setCycle, 撤销, 重做, 重置循环, ...栈状态 }
+  return { cycle, setCycle, 撤销, 重做, 重置循环, 设置待插入位置, ...栈状态 }
 }

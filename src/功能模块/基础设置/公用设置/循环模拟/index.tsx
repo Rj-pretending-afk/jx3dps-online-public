@@ -17,6 +17,9 @@ import { 注册行为, 注销行为 } from '@/桌宠/工具/行为注册表'
 import { 默认方案名称 } from './心法循环模拟/通用/通用组件/副本事件编辑器/utils'
 import { use报告引导界面 } from '@/功能模块/新手引导/界面状态'
 import { use撤销循环 } from './use撤销循环'
+import type { 日志伤害项 } from '@/计算模块/计算函数'
+
+const 显示技能伤害缓存键 = '循环模拟显示技能伤害'
 import './index.css'
 
 const 北傲诀循环模拟 = React.lazy(() => import('./心法循环模拟/北傲诀'))
@@ -78,7 +81,23 @@ function 循环模拟() {
     计算结果技能列表: [],
   })
   const [模拟器弹窗展示, 更新模拟器弹窗展示] = useState<boolean>(false)
-  const { cycle, setCycle, 撤销, 重做, 重置循环, 可撤销, 可重做 } = use撤销循环()
+  const { cycle, setCycle, 撤销, 重做, 重置循环, 设置待插入位置, 可撤销, 可重做 } = use撤销循环()
+  const [显示技能伤害, 设置显示技能伤害] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(显示技能伤害缓存键) !== '0'
+    } catch {
+      return true
+    }
+  })
+  const 更新显示技能伤害 = useCallback((显示: boolean) => {
+    设置显示技能伤害(显示)
+    try {
+      localStorage.setItem(显示技能伤害缓存键, 显示 ? '1' : '0')
+    } catch {
+      // 存储不可用时只在本次生效
+    }
+  }, [])
+  const [日志伤害列表, 更新日志伤害列表] = useState<日志伤害项[]>([])
   use报告引导界面('模拟器打开', 模拟器弹窗展示)
   const [自定义循环保存弹窗, 设置自定义循环保存弹窗] = useState<boolean>(false)
   const 大橙武模拟 =
@@ -139,6 +158,7 @@ function 循环模拟() {
       更新日志信息([])
       更新模拟器弹窗展示(false)
       重置循环()
+      更新日志伤害列表([])
       更新模拟DPS结果({
         秒伤: 0,
         总伤: 0,
@@ -231,6 +251,11 @@ function 循环模拟() {
                 重做循环: 重做,
                 可撤销,
                 可重做,
+                设置待插入位置,
+                显示技能伤害,
+                更新显示技能伤害,
+                日志伤害列表,
+                更新日志伤害列表,
                 大橙武模拟,
                 加速值,
                 更新加速值,

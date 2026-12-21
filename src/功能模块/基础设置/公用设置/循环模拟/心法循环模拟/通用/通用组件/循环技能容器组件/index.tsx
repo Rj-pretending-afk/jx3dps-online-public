@@ -5,9 +5,11 @@ import { 循环基础技能数据类型 } from '../../通用框架/类型定义/
 import 循环技能显示组件 from '../循环技能显示组件'
 import { Buff枚举 } from '../../通用框架/类型定义/Buff'
 import styles from './index.module.less'
-import { useContext, useState } from 'react'
+import { useContext, useMemo, useRef, useState } from 'react'
 import CycleSimulatorContext from '@/功能模块/基础设置/公用设置/循环模拟/context'
 import { 复制循环技能 } from '../../通用函数'
+import { use技能拖入, 计算插入位置 } from './技能拖入'
+import { 技能伤害映射Context, 计算技能伤害映射 } from './技能伤害'
 import './index.css'
 
 interface 循环技能容器组件类型 {
@@ -33,7 +35,8 @@ interface 循环技能容器组件类型 {
 
 const 循环技能容器组件: React.FC<循环技能容器组件类型> = (props) => {
   const { modal } = App.useApp()
-  const { 更新循环技能拖拽中 } = useContext(CycleSimulatorContext)
+  const { 更新循环技能拖拽中, 设置待插入位置, 显示技能伤害, 日志伤害列表 } =
+    useContext(CycleSimulatorContext)
 
   const {
     处理循环结果对象,
@@ -54,6 +57,41 @@ const 循环技能容器组件: React.FC<循环技能容器组件类型> = (prop
 
   const [buff覆盖数据, 更新buff覆盖数据] = useState<number[]>([])
   const [buff覆盖索引, 更新buff覆盖索引] = useState<number>(0)
+
+  // —— 从下方技能栏拖入技能 ——
+  const 容器 = useRef<HTMLDivElement>(null)
+  const { 拖拽源, 清除拖拽源 } = use技能拖入()
+  const [插入指示, 设置插入指示] = useState<{
+    left: number
+    top: number
+    height: number
+  } | null>(null)
+
+  const 处理拖入 = (事件: React.DragEvent<HTMLDivElement>, 放下: boolean) => {
+    const 源 = 拖拽源()
+    if (!源 || !容器.current) return
+    事件.preventDefault()
+    事件.dataTransfer.dropEffect = 'copy'
+    const 结果 = 计算插入位置(容器.current, 事件.clientX, 事件.clientY, cycle?.length || 0)
+    if (!放下) {
+      设置插入指示(结果.指示)
+      return
+    }
+    设置插入指示(null)
+    清除拖拽源()
+    设置待插入位置?.(结果.位置)
+    // 交给技能按钮自己的点击逻辑添加（保留各心法的禁用判断、段数弹窗等）
+    源.click()
+  }
+
+  // —— 技能图标上的实时伤害 ——
+  const 技能伤害映射 = useMemo(
+    () =>
+      显示技能伤害
+        ? 计算技能伤害映射((处理循环结果对象?.显示循环 || []).flat(), 日志伤害列表 || [])
+        : null,
+    [显示技能伤害, 处理循环结果对象, 日志伤害列表],
+  )
 
   const 拖拽更新循环 = (newList, type) => {
     if (type == '轮次内') {
@@ -195,97 +233,111 @@ const 循环技能容器组件: React.FC<循环技能容器组件类型> = (prop
   }
 
   return (
-    <div
-      className={styles.wrap}
-      style={
-        压缩高度 > 0
-          ? {
-              maxHeight: `calc(100vh - 396px - ${压缩高度}px)`,
-              minHeight: '100px',
-            }
-          : undefined
-      }
-    >
-      {处理循环结果对象?.显示循环?.length ? (
-        (处理循环结果对象?.显示循环 || []).map((轮次, index) => {
-          return 轮次?.length ? (
-            <div className={`${styles.settingTurn}`} key={`${index}`}>
-              <ReactSortable
-                list={轮次.map((i) =>
-                  Object.assign(i, { id: `${i?.技能名称}_${index}_${i?.index}` }),
-                )}
-                setList={(e) => {
-                  拖拽更新循环(e, '轮次内')
-                }}
-                className={styles.settingTurnDrop}
-                animation={150}
-                draggable={'.cycle-simulator-setting-skill-drag'}
-                onStart={() => 更新循环技能拖拽中(true)}
-                onEnd={() => 更新循环技能拖拽中(false)}
-              >
-                {(轮次 || []).map((item) => {
-                  let 前一个技能 = 找到上一个实际技能(item?.index)
-                  return (
-                    <CustomDisplay
-                      技能={item as any}
-                      前一个技能={前一个技能 as any}
-                      模拟信息={模拟信息 as any}
-                      删除循环技能={删除循环技能}
-                      key={`${item?.技能名称}_${index}_${item?.index}`}
-                      buff覆盖数据={buff覆盖数据}
-                      buff覆盖索引={buff覆盖索引}
-                      原始Buff数据={原始Buff数据}
-                      允许操作列表={允许操作列表}
-                      隐藏显示技能={隐藏显示技能}
-                      技能高亮={技能高亮}
-                      底部标识={底部标识}
-                      背景容器={背景容器}
-                      更新buff覆盖数据={(e, 索引) => {
-                        更新buff覆盖数据(e)
-                        更新buff覆盖索引(索引)
-                      }}
-                      点击下拉菜单={(e) => {
-                        if (e?.key === '删除后续') {
-                          删除后续全部技能(item?.index)
-                        } else {
-                          点击下拉菜单(e, item?.index)
-                        }
-                      }}
-                      修改技能信息={修改技能信息}
-                    />
-                  )
-                })}
-                <div className={styles.operate}>
-                  <Tooltip title='删除本轮后全部循环'>
-                    <AlertOutlined
-                      className={styles.operateBtn}
-                      style={{ color: '#FF0000' }}
-                      onClick={() => 删除本轮后全部循环(轮次)}
-                    />
-                  </Tooltip>
-                  <Tooltip title='复制并添加到最后'>
-                    <CopyOutlined
-                      className={styles.operateBtn}
-                      onClick={() => 复制本轮至最后(轮次)}
-                    />
-                  </Tooltip>
-                  <Tooltip title='删除此轮'>
-                    <DeleteOutlined
-                      className={styles.operateBtn}
-                      onClick={() => 删除本轮次(轮次)}
-                    />
-                  </Tooltip>
-                </div>
-              </ReactSortable>
-            </div>
-          ) : (
-            <div />
-          )
-        })
-      ) : (
-        <p className={styles.settingTip}>请点击下方技能按钮生成模拟技能序列</p>
-      )}
-    </div>
+    <技能伤害映射Context.Provider value={技能伤害映射}>
+      <div
+        ref={容器}
+        className={styles.wrap}
+        style={
+          压缩高度 > 0
+            ? {
+                maxHeight: `calc(100vh - 396px - ${压缩高度}px)`,
+                minHeight: '100px',
+              }
+            : undefined
+        }
+        onDragOver={(e) => 处理拖入(e, false)}
+        onDragLeave={(e) => {
+          if (!容器.current?.contains(e.relatedTarget as Node)) 设置插入指示(null)
+        }}
+        onDrop={(e) => 处理拖入(e, true)}
+      >
+        {插入指示 ? (
+          <div
+            className={styles.insertIndicator}
+            style={{ left: 插入指示.left, top: 插入指示.top, height: 插入指示.height }}
+          />
+        ) : null}
+        {处理循环结果对象?.显示循环?.length ? (
+          (处理循环结果对象?.显示循环 || []).map((轮次, index) => {
+            return 轮次?.length ? (
+              <div className={`${styles.settingTurn}`} key={`${index}`}>
+                <ReactSortable
+                  list={轮次.map((i) =>
+                    Object.assign(i, { id: `${i?.技能名称}_${index}_${i?.index}` }),
+                  )}
+                  setList={(e) => {
+                    拖拽更新循环(e, '轮次内')
+                  }}
+                  className={styles.settingTurnDrop}
+                  animation={150}
+                  draggable={'.cycle-simulator-setting-skill-drag'}
+                  onStart={() => 更新循环技能拖拽中(true)}
+                  onEnd={() => 更新循环技能拖拽中(false)}
+                >
+                  {(轮次 || []).map((item) => {
+                    let 前一个技能 = 找到上一个实际技能(item?.index)
+                    return (
+                      <CustomDisplay
+                        技能={item as any}
+                        前一个技能={前一个技能 as any}
+                        模拟信息={模拟信息 as any}
+                        删除循环技能={删除循环技能}
+                        key={`${item?.技能名称}_${index}_${item?.index}`}
+                        buff覆盖数据={buff覆盖数据}
+                        buff覆盖索引={buff覆盖索引}
+                        原始Buff数据={原始Buff数据}
+                        允许操作列表={允许操作列表}
+                        隐藏显示技能={隐藏显示技能}
+                        技能高亮={技能高亮}
+                        底部标识={底部标识}
+                        背景容器={背景容器}
+                        更新buff覆盖数据={(e, 索引) => {
+                          更新buff覆盖数据(e)
+                          更新buff覆盖索引(索引)
+                        }}
+                        点击下拉菜单={(e) => {
+                          if (e?.key === '删除后续') {
+                            删除后续全部技能(item?.index)
+                          } else {
+                            点击下拉菜单(e, item?.index)
+                          }
+                        }}
+                        修改技能信息={修改技能信息}
+                      />
+                    )
+                  })}
+                  <div className={styles.operate}>
+                    <Tooltip title='删除本轮后全部循环'>
+                      <AlertOutlined
+                        className={styles.operateBtn}
+                        style={{ color: '#FF0000' }}
+                        onClick={() => 删除本轮后全部循环(轮次)}
+                      />
+                    </Tooltip>
+                    <Tooltip title='复制并添加到最后'>
+                      <CopyOutlined
+                        className={styles.operateBtn}
+                        onClick={() => 复制本轮至最后(轮次)}
+                      />
+                    </Tooltip>
+                    <Tooltip title='删除此轮'>
+                      <DeleteOutlined
+                        className={styles.operateBtn}
+                        onClick={() => 删除本轮次(轮次)}
+                      />
+                    </Tooltip>
+                  </div>
+                </ReactSortable>
+              </div>
+            ) : (
+              <div />
+            )
+          })
+        ) : (
+          <p className={styles.settingTip}>请点击或拖动下方技能按钮生成模拟技能序列</p>
+        )}
+      </div>
+    </技能伤害映射Context.Provider>
   )
 }
 

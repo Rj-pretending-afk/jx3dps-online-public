@@ -13,6 +13,7 @@ import BuffItem from './BuffItem'
 import styles from './index.module.less'
 import CycleSimulatorContext from '../../../../context'
 import { use联动悬停 } from '../战斗曲线弹窗/use联动悬停'
+import { 技能伤害映射Context, 格式化伤害 } from '../循环技能容器组件/技能伤害'
 
 interface CycleSkillItemProps {
   技能: 显示循环技能类型
@@ -83,6 +84,8 @@ function CycleSkillItem(props: CycleSkillItemProps) {
   const [多段作用次数弹窗, 修改多段作用次数弹窗] = useState(false)
 
   const { 截图模式 } = useContext(CycleSimulatorContext)
+  const 技能伤害映射 = useContext(技能伤害映射Context)
+  const 本次伤害 = 技能伤害映射?.get(技能索引)
   const { 进入联动, 清除联动 } = use联动悬停(技能释放时间)
 
   const 是否设置了buff标记 = useRef(false)
@@ -243,6 +246,7 @@ function CycleSkillItem(props: CycleSkillItemProps) {
       count={截图模式 ? undefined : 剩余秒}
       offset={[-52, 8]}
       className={'cycle-simulator-setting-skill-drag'}
+      data-cycle-index={技能索引}
     >
       <Dropdown menu={{ items: 下拉菜单, onClick: beforeOnClick }} trigger={['contextMenu']}>
         <div
@@ -262,6 +266,11 @@ function CycleSkillItem(props: CycleSkillItemProps) {
                 <p>{技能?.技能名称}</p>
                 {技能释放时间 !== undefined ? <p>释放时间：{技能释放时间}秒</p> : null}
                 {技能释放结果.实际伤害技能 ? <p>伤害名称：{技能释放结果.实际伤害技能}</p> : null}
+                {本次伤害 ? (
+                  <p>
+                    本次伤害：{Math.round(本次伤害.伤害)}（{本次伤害.段数} 条伤害）
+                  </p>
+                ) : null}
                 {剩余秒 ? <p>释放等待CD：{剩余秒}秒</p> : null}
                 {读条时间 ? <p>读条：{读条时间}秒</p> : null}
                 {技能释放结果?.重要buff列表?.length ? (
@@ -304,6 +313,9 @@ function CycleSkillItem(props: CycleSkillItemProps) {
             className={styles.close}
             onClick={() => 删除循环技能(技能?.index || 0)}
           />
+          {本次伤害 && !截图模式 ? (
+            <span className={styles.damage}>{格式化伤害(本次伤害.伤害)}</span>
+          ) : null}
           {截图模式 ? null : (
             <>
               {技能释放结果?.伤害段数 ? (

@@ -5,6 +5,7 @@ import { 当前计算结果类型 } from '@/@types/输出'
 import { 起手Buff配置 } from './心法循环模拟/通用/通用框架/类型定义/Buff'
 import { 选中秘籍信息 } from '@/@types/秘籍'
 import { 副本事件方案类型, 副本事件实例类型 } from '@/@types/副本事件'
+import type { 日志伤害项 } from '@/计算模块/计算函数'
 
 interface CycleSimulatorContextProps {
   模拟DPS结果: 当前计算结果类型
@@ -20,6 +21,13 @@ interface CycleSimulatorContextProps {
   重做循环: () => boolean
   可撤销: boolean
   可重做: boolean
+  // 从技能栏拖入：记录下一次「追加一个技能」应插入的位置
+  设置待插入位置: (位置: number | null) => void
+  // 技能图标上的实时伤害
+  显示技能伤害: boolean
+  更新显示技能伤害: (e: boolean) => void
+  日志伤害列表: 日志伤害项[]
+  更新日志伤害列表: (e: 日志伤害项[]) => void
   大橙武模拟: boolean
   加速值: number
   更新加速值: (e: number) => void

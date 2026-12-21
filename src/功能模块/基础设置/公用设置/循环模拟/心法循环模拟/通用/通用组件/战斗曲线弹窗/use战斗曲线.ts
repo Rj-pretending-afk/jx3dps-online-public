@@ -6,7 +6,8 @@ import { 团队增益轴类型 } from '@/@types/团队增益'
 import { 副本事件实例类型 } from '@/@types/副本事件'
 import { 循环技能详情 } from '@/@types/循环'
 import { 选中秘籍信息 } from '@/@types/秘籍'
-import { 计算循环秒伤曲线 } from '@/计算模块/计算函数'
+import { 计算循环秒伤曲线, 计算日志伤害列表 } from '@/计算模块/计算函数'
+import type { 日志伤害项 } from '@/计算模块/计算函数'
 import {
   监听增益类型,
   增益泳道类型,
@@ -24,6 +25,9 @@ const 面板额外高度 = 48
 
 // 曲线自动刷新防抖：拖拽结束/数据稳定后再计算，避免拖技能时反复重算
 const 曲线计算防抖毫秒 = 500
+
+// 技能图标实时伤害的计算防抖
+const 技能伤害防抖毫秒 = 150
 
 // 曲线结果缓存上限（覆盖 A→B→A 来回调整）
 const 曲线缓存上限 = 10
@@ -89,7 +93,8 @@ export const use战斗曲线 = (props: use战斗曲线Props) => {
 
   const dispatch = useAppDispatch()
   const 特殊配置 = useAppSelector((state) => state.data.特殊配置)
-  const { 副本事件编辑器展示, 循环技能拖拽中 } = useContext(CycleSimulatorContext)
+  const { 副本事件编辑器展示, 循环技能拖拽中, 显示技能伤害, 更新日志伤害列表 } =
+    useContext(CycleSimulatorContext)
   const [曲线数据, 设置曲线数据] = useState<曲线数据点[]>([])
   const [增益泳道列表, 设置增益泳道列表] = useState<增益泳道类型[]>([])
   const [待更新, 设置待更新] = useState<boolean>(false)
@@ -204,6 +209,43 @@ export const use战斗曲线 = (props: use战斗曲线Props) => {
     启用团队增益快照,
     监听增益列表,
   ])
+
+  // —— 技能图标实时伤害：逐条计算伤害日志，结果放到 context 供循环技能图标显示 ——
+  const 伤害缓存 = useRef<{ 键: string; 结果: 日志伤害项[] } | null>(null)
+  useEffect(() => {
+    if (!更新日志伤害列表) return
+    if (!显示技能伤害 || !日志信息?.length) {
+      更新日志伤害列表([])
+      return
+    }
+    if (循环技能拖拽中) return
+    const 定时器 = setTimeout(() => {
+      const 键 = `${总战斗用时帧}_${增益启用 ? 1 : 0}_${JSON.stringify(特殊配置)}_${奇穴信息?.join('|') || ''}_${JSON.stringify(秘籍信息)}_${计算日志哈希(日志信息)}`
+      if (伤害缓存.current?.键 !== 键) {
+        try {
+          伤害缓存.current = {
+            键,
+            结果: dispatch(
+              计算日志伤害列表({
+                日志: 日志信息,
+                日志转循环,
+                总战斗时间帧: 总战斗用时帧,
+                奇穴数据: 奇穴信息,
+                秘籍信息,
+                增益启用,
+              }),
+            ),
+          }
+        } catch (错误) {
+          console.warn('[技能实时伤害] 计算失败', 错误)
+          伤害缓存.current = { 键, 结果: [] }
+        }
+      }
+      更新日志伤害列表(伤害缓存.current?.结果 || [])
+    }, 技能伤害防抖毫秒)
+    return () => clearTimeout(定时器)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [显示技能伤害, 日志信息, 总战斗用时帧, 奇穴信息, 秘籍信息, 增益启用, 特殊配置, 循环技能拖拽中])
 
   const 切换战斗曲线面板 = (open?: boolean) => {
     const 目标 = open !== undefined ? open : !战斗曲线面板展示

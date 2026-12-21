@@ -102,6 +102,8 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
     重做循环,
     可撤销,
     可重做,
+    显示技能伤害,
+    更新显示技能伤害,
   } = useContext(CycleSimulatorContext)
 
   const 自定义循环 = useAppSelector((state) => state?.data?.自定义循环列表)
@@ -348,6 +350,17 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
           >
             截图模式
           </Checkbox>
+        </div>
+        <div className={styles.btnItem}>
+          <Tooltip title='在循环图标上显示这次释放的期望伤害（含以技能名命名的 DOT）'>
+            <Checkbox
+              style={{ fontWeight: 400 }}
+              checked={!!显示技能伤害}
+              onChange={(e) => 更新显示技能伤害?.(e?.target?.checked)}
+            >
+              显示伤害
+            </Checkbox>
+          </Tooltip>
         </div>
         {前置操作}
         <Tooltip title='撤销（Ctrl+Z）'>
