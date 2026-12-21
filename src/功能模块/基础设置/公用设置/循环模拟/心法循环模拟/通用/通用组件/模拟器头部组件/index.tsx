@@ -23,6 +23,8 @@ import { 获取档位加速值 } from '@/工具函数/data'
 import CycleSimulatorContext from '../../../../context'
 import { 曲线数据点 } from '../战斗曲线弹窗/use战斗曲线'
 import 循环草稿 from '../循环草稿'
+import 循环历史 from '../循环历史'
+import { RedoOutlined, UndoOutlined } from '@ant-design/icons'
 import 异步内容 from '@/功能模块/功能说明/异步内容'
 import type { 批量模拟配置 as 批量模拟配置类型 } from '../批量合并循环/类型'
 import { 转换快速导入循环, 快速导入循环类型 } from '../../通用函数'
@@ -96,6 +98,10 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
     更新高亮团队快照,
     截图模式,
     设置截图模式,
+    撤销循环,
+    重做循环,
+    可撤销,
+    可重做,
   } = useContext(CycleSimulatorContext)
 
   const 自定义循环 = useAppSelector((state) => state?.data?.自定义循环列表)
@@ -344,6 +350,28 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
           </Checkbox>
         </div>
         {前置操作}
+        <Tooltip title='撤销（Ctrl+Z）'>
+          <Button
+            size='small'
+            icon={<UndoOutlined />}
+            aria-label='撤销'
+            disabled={!可撤销}
+            onClick={() => 撤销循环?.()}
+          />
+        </Tooltip>
+        <Tooltip title='重做（Ctrl+Y）'>
+          <Button
+            size='small'
+            icon={<RedoOutlined />}
+            aria-label='重做'
+            disabled={!可重做}
+            onClick={() => 重做循环?.()}
+          />
+        </Tooltip>
+        <循环历史
+          技能基础数据={模拟信息.技能基础数据}
+          循环异常={模拟信息?.循环执行结果 === '异常'}
+        />
         <Dropdown
           overlay={
             <Menu>
