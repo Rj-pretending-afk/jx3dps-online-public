@@ -45,6 +45,11 @@ const AddCycleSkillBtn: React.FC<AddCycleSkillBtnProps> = (props) => {
           是否禁用: true,
           异常描述: ERROR_ACTION?.BUFF错误?.信息,
         }
+      } else if (技能?.技能名称 === '物化天行' && 模拟信息?.角色状态信息?.可物化 === false) {
+        禁用信息 = {
+          是否禁用: true,
+          异常描述: '已落地，需先浮游天地才能物化天行',
+        }
       }
     }
     if (释放等待CD > 0 && 技能?.最大充能层数 && 技能?.最大充能层数 > 1) {
