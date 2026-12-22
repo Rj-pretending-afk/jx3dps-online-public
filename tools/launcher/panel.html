@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DPS 计算器 · 启动器</title>
+    <style>
+      :root {
+        --bg: #14161a;
+        --panel: #1d2026;
+        --line: #2c3038;
+        --text: #e6e6e6;
+        --muted: #8b919c;
+        --green: #4cc38a;
+        --amber: #e5b454;
+        --red: #ee6a6a;
+        --blue: #5aa9ff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.5 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+      }
+      main { max-width: 1100px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
+      header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+      h1 { font-size: 18px; margin: 0; font-weight: 600; }
+      .badge {
+        display: inline-flex; align-items: center; gap: 8px;
+        padding: 4px 12px; border-radius: 999px; background: var(--panel);
+        border: 1px solid var(--line); font-weight: 600;
+      }
+      .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+      .s-ready .dot, .s-external .dot { background: var(--green); }
+      .s-warning .dot { background: var(--amber); }
+      .s-starting .dot, .s-compiling .dot { background: var(--blue); animation: pulse 1s infinite; }
+      .s-failed .dot, .s-crashed .dot { background: var(--red); }
+      @keyframes pulse { 50% { opacity: 0.3; } }
+      .actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+      button {
+        background: var(--panel); color: var(--text); border: 1px solid var(--line);
+        border-radius: 6px; padding: 6px 14px; cursor: pointer; font: inherit;
+      }
+      button:hover:not(:disabled) { border-color: var(--blue); }
+      button:disabled { opacity: 0.4; cursor: default; }
+      button.primary { background: #1f4d80; border-color: #2b65a5; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+      .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+      .card .k { color: var(--muted); font-size: 12px; }
+      .card .v { font-size: 16px; margin-top: 2px; word-break: break-all; }
+      a { color: var(--blue); }
+      .problems { border-color: #5a2b2b; }
+      .problems.warn { border-color: #5a4a2b; }
+      .problems pre { max-height: 240px; }
+      pre {
+        margin: 0; white-space: pre-wrap; word-break: break-all;
+        font: 12px/1.45 Consolas, 'Cascadia Mono', monospace; overflow: auto;
+      }
+      .log-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+      .log-head label { color: var(--muted); font-size: 12px; }
+      #log { height: 46vh; }
+      .l-err { color: #f0a0a0; }
+      .l-sys { color: var(--blue); }
+      .l-ok { color: var(--green); }
+      .l-bad { color: var(--red); }
+      .l-warn { color: var(--amber); }
+      .lost { color: var(--red); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>剑网3 DPS 计算器 · 启动器</h1>
+        <span id="badge" class="badge s-stopped"><span class="dot"></span><span id="state">连接中…</span></span>
+        <span id="lost" class="lost" hidden>与启动器断开（启动器窗口可能已关闭）</span>
+        <div class="actions">
+          <button id="b-open" class="primary">打开计算器</button>
+          <button id="b-start">启动</button>
+          <button id="b-restart">重启</button>
+          <button id="b-stop">停止</button>
+          <button id="b-quit" title="停止计算器并关闭启动器">退出启动器</button>
+        </div>
+      </header>
+
+      <section class="grid">
+        <div class="card"><div class="k">计算器地址</div><div class="v"><a id="url" target="_blank"></a></div></div>
+        <div class="card"><div class="k">页面可访问</div><div class="v" id="reach">-</div></div>
+        <div class="card"><div class="k">已运行</div><div class="v" id="uptime">-</div></div>
+        <div class="card"><div class="k">上次编译</div><div class="v" id="compile">-</div></div>
+        <div class="card"><div class="k">编译次数</div><div class="v" id="count">0</div></div>
+        <div class="card"><div class="k">进程 PID</div><div class="v" id="pid">-</div></div>
+        <div class="card" style="grid-column: 1 / -1"><div class="k">代码版本（分支 @ 提交）</div><div class="v" id="git">-</div></div>
+      </section>
+
+      <section id="problems" class="card problems" hidden>
+        <div class="k" id="problems-title">编译错误</div>
+        <pre id="problems-text"></pre>
+      </section>
+
+      <section class="card">
+        <div class="log-head">
+          <div class="k">实时日志</div>
+          <label><input type="checkbox" id="follow" checked /> 自动滚动</label>
+          <button id="b-clear" style="margin-left: auto; padding: 2px 10px">清空</button>
+        </div>
+        <pre id="log"></pre>
+      </section>
+    </main>
+
+    <script>
+      const $ = (id) => document.getElementById(id)
+      let labels = {}
+      let status = null
+      const logEl = $('log')
+
+      function fmtDur(ms) {
+        if (ms == null || ms < 0) return '-'
+        const s = Math.floor(ms / 1000)
+        const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60
+        return (h ? h + ' 小时 ' : '') + (h || m ? m + ' 分 ' : '') + r + ' 秒'
+      }
+
+      function render() {
+        if (!status) return
+        const s = status
+        $('badge').className = 'badge s-' + s.state
+        let text = labels[s.state] || s.state
+        if (s.state === 'compiling' || s.state === 'starting') {
+          text += ' ' + fmtDur(Date.now() - (s.compileStartedAt || s.startedAt))
+        }
+        $('state').textContent = text
+        document.title = (labels[s.state] || '') + ' · DPS 计算器启动器'
+        $('url').textContent = s.calculatorUrl
+        $('url').href = s.calculatorUrl
+        $('reach').textContent = s.reachable ? '是' : '否'
+        $('uptime').textContent = s.startedAt && s.pid ? fmtDur(Date.now() - s.startedAt) : '-'
+        $('compile').textContent = s.lastCompile
+          ? (s.lastCompile.ok ? (s.lastCompile.warnings ? '有警告' : '成功') : '失败') +
+            '，用时 ' + (s.lastCompile.ms / 1000).toFixed(1) + ' 秒，' +
+            new Date(s.lastCompile.at).toLocaleTimeString()
+          : '-'
+        $('count').textContent = s.compileCount
+        $('pid').textContent = s.pid || (s.exitCode != null ? '已退出（' + s.exitCode + '）' : '-')
+        $('git').textContent = s.git || '-'
+        const running = !!s.pid
+        $('b-start').disabled = running || s.state === 'external'
+        $('b-stop').disabled = !running
+        $('b-restart').disabled = !running
+        $('b-open').disabled = !s.reachable
+        const probs = (s.problems || []).join('\n').trim()
+        const showProb = (s.state === 'failed' || s.state === 'warning') && probs
+        $('problems').hidden = !showProb
+        $('problems').classList.toggle('warn', s.state === 'warning')
+        $('problems-title').textContent = s.state === 'warning' ? '编译警告' : '编译错误'
+        $('problems-text').textContent = probs
+      }
+
+      function lineClass(e) {
+        if (e.s === 'sys') return 'l-sys'
+        if (/Compiled successfully/.test(e.l)) return 'l-ok'
+        if (/Failed to compile|ERROR|Error:/.test(e.l)) return 'l-bad'
+        if (/warning/i.test(e.l)) return 'l-warn'
+        if (e.s === 'err') return 'l-err'
+        return ''
+      }
+
+      function addLog(e) {
+        const span = document.createElement('span')
+        span.className = lineClass(e)
+        span.textContent = new Date(e.t).toLocaleTimeString() + '  ' + e.l + '\n'
+        logEl.appendChild(span)
+        while (logEl.childNodes.length > 800) logEl.removeChild(logEl.firstChild)
+        if ($('follow').checked) logEl.scrollTop = logEl.scrollHeight
+      }
+
+      function connect() {
+        const es = new EventSource('/events')
+        es.addEventListener('init', (ev) => {
+          const d = JSON.parse(ev.data)
+          labels = d.labels
+          status = d.status
+          logEl.textContent = ''
+          d.logs.forEach(addLog)
+          $('lost').hidden = true
+          render()
+        })
+        es.addEventListener('status', (ev) => { status = JSON.parse(ev.data); render() })
+        es.addEventListener('log', (ev) => addLog(JSON.parse(ev.data)))
+        es.addEventListener('clear', () => { logEl.textContent = '' })
+        es.onerror = () => { $('lost').hidden = false }
+      }
+
+      async function call(action) {
+        const r = await fetch('/api/' + action, { method: 'POST' }).then((x) => x.json()).catch(() => null)
+        if (r && !r.ok && r.message) alert(r.message)
+      }
+      $('b-open').onclick = () => call('open')
+      $('b-start').onclick = () => call('start')
+      $('b-stop').onclick = () => call('stop')
+      $('b-restart').onclick = () => call('restart')
+      $('b-clear').onclick = () => call('clear')
+      $('b-quit').onclick = () => {
+        if (confirm('停止计算器并关闭启动器？')) call('quit')
+      }
+      setInterval(render, 1000)
+      connect()
+    </script>
+  </body>
+</html>
