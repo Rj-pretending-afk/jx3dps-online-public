@@ -1,1 +1,2 @@
 /public/jcl-wasm/** -text
+*.bat text eol=crlf
