@@ -2,6 +2,9 @@
 
 剑网 3 配装计算器，包含配装器、属性录入、伤害计算、循环模拟、攻略和 JCL 战斗记录解析。
 
+> 本地版：撤销 / 拖动编辑、⚡循环优化、自动出宏、宏库等改动见 [docs/CHANGES.md](docs/CHANGES.md)。双击 `启动器.bat` 或 `corepack pnpm run dev` 后打开 http://localhost:8000/。
+> Local build: undo / drag editing, the rotation optimizer, macro generation and the macro library are listed in [docs/CHANGES.md](docs/CHANGES.md). Run `启动器.bat` or `corepack pnpm run dev`, then open http://localhost:8000/.
+
 ### 开发
 
 ```powershell
