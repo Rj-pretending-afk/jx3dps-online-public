@@ -1,14 +1,10 @@
 import { 判定条件 } from '../核心/判定'
 import { 创建名称导出 } from '../核心/名称'
 import { 创建条件目录 } from '../生成/条件目录'
-import { 归主宏, 归手打, 归自动 } from './分工'
+import { 固定比例, 归主宏, 归自动, 找固定, 看几个 } from './分工'
 import type { 决策样本, 目标循环 } from './引擎'
 import type { 手打时机说明 } from './类型'
 
-/** 往前、往后各看这么多个技能 */
-const 看几个 = 5
-/** 这么多次手打前后都一样，才算固定搭配 */
-const 固定比例 = 0.6
 /** 每个手打技能最多试这么多种按的时机 */
 const 时机上限 = 14
 
@@ -21,25 +17,6 @@ export interface 手打时机 extends 手打时机说明 {
   常接: string[]
   /** 可以试的时机，宏条件的写法；空 = 好了就按 */
   条件列: string[]
-}
-
-/** 几串技能从头数起，大多数都相同的那一段 */
-const 找固定 = (各次: string[][]) => {
-  let 段: string[] = []
-  let 次数 = 各次.length
-  for (let 长 = 1; 长 <= 看几个; 长++) {
-    const 数 = new Map<string, number>()
-    for (const 项 of 各次)
-      if (项.length >= 长) {
-        const 键 = 项.slice(0, 长).join('→')
-        数.set(键, (数.get(键) ?? 0) + 1)
-      }
-    const [最多] = [...数].sort((左, 右) => 右[1] - 左[1])
-    if (!最多 || 最多[1] < 2 || 最多[1] < 各次.length * 固定比例) break
-    段 = 最多[0].split('→')
-    次数 = 最多[1]
-  }
-  return { 段, 次数 }
 }
 
 /**
@@ -74,7 +51,7 @@ export const 分析手打 = (目标: 目标循环, 条件可用: (文本: string
     const 后 = 找固定(位置.map((i) => 动作.slice(i + 1, i + 1 + 看几个).map((项) => 项.技能)))
 
     const 该按 = 手打样本.filter((项) => 项.目标 === 技能)
-    const 不按 = 样本.filter((项) => 项.可放.includes(技能) && 项.归 !== 归手打)
+    const 不按 = 样本.filter((项) => 项.可放.includes(技能) && 项.目标 !== 技能)
     const 之后 = 样本.filter((项) => 项.手打前?.includes(技能))
     const 多出 = new Map<string, number>()
     之后.forEach((后来, i) => {
