@@ -3,7 +3,7 @@ import { 创建名称导出 } from '../核心/名称'
 import { 判定条件 } from '../核心/判定'
 import { 解析宏, 解析条件 } from '../核心/解析'
 import type { 决策样本, 目标循环 } from './引擎'
-import { 取增益, 增益已核对, 增益能写 } from './可用增益'
+import { 取增益, 建条件可用 } from './可用增益'
 import { 宏字数上限 } from './类型'
 
 /** 宏的一行：技能 + 最多三个条件（& 和 | 同级、右结合，与游戏一致） */
@@ -48,6 +48,8 @@ export const 创建学习器 = (
   用未核对增益 = false,
   /** 玩家不要写进宏的 Buff */
   不用增益: string[] = [],
+  /** 手打技能给的 Buff：宏要跟着手打变，多试试它们 */
+  多试增益: string[] = [],
 ) => {
   const { 样本, 说明 } = 目标
   const 技能表 = [...new Set([...目标.技能, ...目标.辅助技能])]
@@ -70,8 +72,8 @@ export const 创建学习器 = (
   // 候选条件：去掉恒真恒假，以及在所有样本上效果相同的，只留最短写法
   const 不用 = /^(last_skill|cd:)|:\d+(?:[<>=~]|$)/
   const 被排除 = (文本: string) => 不用增益.includes(取增益(文本)?.键 ?? '')
-  const 名称可用 = (文本: string) =>
-    !被排除(文本) && 增益能写(心法, 文本) && (用未核对增益 || 增益已核对(说明, 文本))
+  const 名称可用 = 建条件可用(心法, 说明, 用未核对增益, 不用增益)
+  const 该多试 = (文本: string) => 多试增益.includes(取增益(文本)?.键 ?? '')
   const 目录 = 创建条件目录(
     说明,
     样本 as never,
@@ -96,7 +98,11 @@ export const 创建学习器 = (
     if (!成立数 || 成立数 === 样本.length) continue
     const 键 = 位.join()
     const 已有 = 去重.get(键)
-    if (!已有 || 文本.length < 已有.文本.length) 去重.set(键, { 文本, 位 })
+    // 效果一样时先留手打技能的 Buff：手打晚了，只有它还准
+    const 比新的好 =
+      已有 &&
+      (该多试(已有.文本) === 该多试(文本) ? 已有.文本.length <= 文本.length : 该多试(已有.文本))
+    if (!比新的好) 去重.set(键, { 文本, 位 })
   }
   const 原子表 = [...去重.values()].sort((左, 右) => (左.文本 < 右.文本 ? -1 : 1))
 
@@ -186,7 +192,9 @@ export const 创建学习器 = (
   }
   type 排名表 = ReturnType<typeof 排名>
 
+  const 多试 = 原子表.flatMap(({ 文本 }, 序) => (该多试(文本) ? [序] : []))
   const 抽原子 = (名次: 排名表, 技能: number) => {
+    if (多试.length && 随机() < 0.2) return 抽(多试)
     const 好 = 名次[技能]
     if (!好.length || 随机() < 0.25) return Math.floor(随机() * 原子表.length)
     return 好[Math.floor(随机() ** 2 * 好.length)]
@@ -416,6 +424,16 @@ export const 创建学习器 = (
     return 宏
   }
 
+  /** 在最上面加一行「有这个条件就放这个技能」，放不下就去掉最下面的 */
+  const 垫顶 = (原: 宏, 技能名称: string, 条件: string): 宏 | undefined => {
+    const 技能 = 技能表.indexOf(技能名称)
+    const 原子 = 原子表.findIndex((项) => 项.文本 === 条件)
+    if (技能 < 0 || 原子 < 0) return undefined
+    const 宏 = [建行(技能, [原子], []), ...原]
+    while (总字数(宏) > 宏字数上限) 宏.pop()
+    return 规整(宏)
+  }
+
   /** 从宏里拿掉某个技能的所有行 */
   const 去技能 = (宏: 宏, 技能: string) => 宏.filter((行) => 技能表[行.技能] !== 技能)
 
@@ -479,6 +497,7 @@ export const 创建学习器 = (
     导入,
     读玩家宏,
     垫底,
+    垫顶,
     去技能,
     学,
     推导,

@@ -76,9 +76,19 @@ export const 规划换宏 = (
   说明: 心法说明,
   条件可用: (文本: string) => boolean,
   已有: 换宏块[],
+  /** 不许拿来换宏的手打技能；要先试的宏名 */
+  { 不跟 = [], 先试 = [] }: { 不跟?: string[]; 先试?: string[] } = {},
 ): 换宏计划[] => {
-  const 决策 = 样本.filter((项) => 项.目标)
+  let 刚手打: string[] = []
+  const 决策 = 样本.flatMap((项) => {
+    刚手打 = [...刚手打, ...(项.手打前 ?? [])]
+    if (!项.目标) return []
+    const 新 = { ...项, 手打前: 刚手打 }
+    刚手打 = []
+    return [新]
+  })
   if (决策.length < 10) return []
+  const 手打 = 决策.flatMap((项) => 项.手打前)
   const 技能 = 决策.map((项) => 项.目标!)
   const 总帧 = 决策[决策.length - 1].状态.时间 - 决策[0].状态.时间
   const 用到 = [...new Set(技能)]
@@ -93,7 +103,8 @@ export const 规划换宏 = (
       去向.set(项.技能, 项.键)
     }
     const 走 = 建走键(规则, 0, 说明)
-    const 键 = 决策.map(({ 状态, 目标 }) => {
+    const 键 = 决策.map(({ 状态, 目标, 手打前 }) => {
+      手打前.forEach(走.放)
       const 现 = 走.看(状态)
       走.放(目标!)
       return 现
@@ -120,8 +131,10 @@ export const 规划换宏 = (
   }
 
   const 块列: 换宏块[] = []
-  for (const 甲 of 用到) {
-    const 次 = 技能.filter((项) => 项 === 甲).length
+  // 手打技能前后常常搭配一段爆发，也能当换宏的时机
+  for (const 甲 of new Set([...手打, ...用到])) {
+    if (不跟.includes(甲)) continue
+    const 次 = [...手打, ...技能].filter((项) => 项 === 甲).length
     if (次 < 2 || 总帧 / 次 < 长间隔帧) continue
     for (const 乙 of 用到) {
       if (乙 === 甲) continue
@@ -169,7 +182,7 @@ export const 规划换宏 = (
       .map((项, 序, 全) => {
         const 名 = 项.名称[项.名称.length - 1]
         const 第二种 = 全.slice(0, 序).some((另) => 另.名称[另.名称.length - 1] === 名)
-        return { 项, 级: 第二种 ? 2 : 名.startsWith('爆发宏') ? 0 : 1 }
+        return { 项, 级: 先试.includes(名) ? -1 : 第二种 ? 2 : 名.startsWith('爆发宏') ? 0 : 1 }
       })
       // 每个长 CD 技能都先试一种拆法，再试 Buff，最后才是同一个技能的第二种
       .sort((左, 右) => 左.级 - 右.级)

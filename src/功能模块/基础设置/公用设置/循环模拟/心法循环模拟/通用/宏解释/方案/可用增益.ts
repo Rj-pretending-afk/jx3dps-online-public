@@ -41,6 +41,14 @@ export const 增益已核对 = (说明: 心法说明, 文本: string) => {
   return Object.prototype.hasOwnProperty.call(已核对, 增益.名称)
 }
 
+/** 哪些条件能写进宏：名称对得上、玩家没排除 */
+export const 建条件可用 =
+  (心法: string, 说明: 心法说明, 用未核对增益 = false, 不用增益: string[] = []) =>
+  (文本: string) =>
+    !不用增益.includes(取增益(文本)?.键 ?? '') &&
+    增益能写(心法, 文本) &&
+    (用未核对增益 || 增益已核对(说明, 文本))
+
 export interface 列增益请求 extends Omit<方案请求, '类型' | '预算毫秒'> {
   列增益: true
 }

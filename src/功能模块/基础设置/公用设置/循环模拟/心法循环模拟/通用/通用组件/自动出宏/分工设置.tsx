@@ -2,7 +2,7 @@ import React, { useMemo } from 'react'
 import { Button, Checkbox, Input, InputNumber, Segmented, Select, Tooltip } from 'antd'
 import { 生成id } from '@/工具函数/本地存储'
 import { 分配动作, 找同段 } from '../../宏解释/方案/分工'
-import type { 辅助宏设置 } from '../../宏解释/方案/类型'
+import type { 手打影响, 辅助宏设置 } from '../../宏解释/方案/类型'
 import type { 出宏设置 } from './存储'
 import styles from './index.module.less'
 
@@ -61,7 +61,7 @@ export default function 分工设置({ 设置, 更改, 技能列, disabled }: �
   return (
     <div className={styles.分工}>
       <div className={styles.分工行}>
-        <Tooltip title='这些技能不写进任何宏，由你自己按；DPS 照样计入，按当前循环里的时间，能放就放'>
+        <Tooltip title='这些技能不写进任何宏，由你自己按；DPS 照样计入。出宏时会看它在循环里前后固定搭配什么、给什么 Buff，定出好记的按法，再让宏跟着它变'>
           <span className={styles.分工名}>手打技能</span>
         </Tooltip>
         <Select
@@ -77,6 +77,32 @@ export default function 分工设置({ 设置, 更改, 技能列, disabled }: �
           onChange={(手打技能) => 更改({ 手打技能 })}
         />
       </div>
+      {设置.手打技能
+        .filter((技能) => 技能列.includes(技能))
+        .map((技能) => (
+          <div key={技能} className={styles.分工行}>
+            <span className={styles.分工名} />
+            <Tooltip title='会变：宏等看到它的 Buff（或你放出它）才打后面的爆发，晚点按也接得住。不变：宏不看它的 Buff，照平时的次序打。自动：哪种 DPS 高用哪种'>
+              <span>按了「{技能}」循环</span>
+            </Tooltip>
+            <Segmented
+              size='small'
+              disabled={disabled}
+              value={设置.手打影响[技能] ?? '自动'}
+              options={[
+                { label: '自动判断', value: '自动' },
+                { label: '会变', value: '会' },
+                { label: '不变', value: '不会' },
+              ]}
+              onChange={(值) => {
+                const { [技能]: _旧, ...其余 } = 设置.手打影响
+                更改({
+                  手打影响: 值 === '自动' ? 其余 : { ...其余, [技能]: 值 as 手打影响 },
+                })
+              }}
+            />
+          </div>
+        ))}
       {有橙武(技能列) && (
         <div className={styles.分工行}>
           <span className={styles.分工名}>橙武宏</span>
