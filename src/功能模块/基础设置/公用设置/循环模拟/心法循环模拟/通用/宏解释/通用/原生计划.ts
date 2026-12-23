@@ -55,6 +55,8 @@ export const 预检原生释放 = (
         get(目标, 属性, 接收者) {
           if (目标 === 模拟 && 属性 === '添加战斗日志') return () => undefined
           const 值 = Reflect.get(目标, 属性, 接收者)
+          // 冻结的配置只能原样返回，本来也写不进去
+          if (Object.isFrozen(目标)) return 值
           return 值 !== null && typeof 值 === 'object' ? 包装(值) : 值
         },
         set: 阻止写入,

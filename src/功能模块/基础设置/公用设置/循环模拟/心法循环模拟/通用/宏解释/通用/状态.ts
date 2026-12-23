@@ -25,8 +25,10 @@ export const 创建状态读取 = (
   支持技能: string[],
   气血: number,
   环境: Record<string, number>,
+  /** 技能状态用到时才算；只能在模拟器继续推进之前读取 */
+  延后技能状态 = false,
 ) => {
-  return (上个技能: string, 读条?: 宏状态['读条']): 宏状态 => {
+  const 读取技能状态 = () => {
     const { 模拟 } = 接入
     const 技能状态: Record<string, 技能状态> = {}
     for (const 技能 of 模拟.技能基础数据.filter((技能) => 支持技能.includes(技能.技能名称))) {
@@ -53,6 +55,10 @@ export const 创建状态读取 = (
       }
     }
     Object.assign(技能状态, 读取通用调息(模拟, 表))
+    return 技能状态
+  }
+  return (上个技能: string, 读条?: 宏状态['读条']): 宏状态 => {
+    const { 模拟 } = 接入
     const 自身增益 = 提取增益(模拟.当前自身buff列表, 模拟.当前时间)
     const 目标增益 = 提取增益(模拟.当前目标buff列表, 模拟.当前时间)
     for (const [名称, 来源] of Object.entries(表.增益资源来源 || {})) {
@@ -88,6 +94,7 @@ export const 创建状态读取 = (
           剩余帧: Math.max(0, 最后一跳.生效时间 - 模拟.当前时间),
         }
     }
+    let 技能状态 = 延后技能状态 ? undefined : 读取技能状态()
     return {
       时间: 模拟.当前时间,
       每秒帧: 每秒郭氏帧,
@@ -106,7 +113,9 @@ export const 创建状态读取 = (
       },
       自身增益,
       目标增益,
-      技能: 技能状态,
+      get 技能() {
+        return (技能状态 ??= 读取技能状态())
+      },
       上个技能,
       数值容差: { life: 0.001, mana: 0.001 },
       体态,

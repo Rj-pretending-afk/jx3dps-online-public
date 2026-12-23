@@ -1,0 +1,95 @@
+.容器 {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.说明 {
+  color: #888;
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.卡片 {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #eee;
+  border-radius: 6px;
+
+  > * {
+    max-width: 100%;
+  }
+
+  > :global(.ant-alert),
+  > :global(.ant-progress) {
+    width: 100%;
+  }
+}
+
+.标题 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.数据 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.秒伤 {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.宏列 {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.宏 {
+  border: 1px solid #eee;
+  border-radius: 4px;
+  min-width: 0;
+}
+
+.宏头 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #eee;
+}
+
+.宏名 {
+  flex: 1;
+  font-weight: 500;
+}
+
+.文本 {
+  margin: 0;
+  padding: 8px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.次序 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  max-height: 160px;
+  overflow: auto;
+}

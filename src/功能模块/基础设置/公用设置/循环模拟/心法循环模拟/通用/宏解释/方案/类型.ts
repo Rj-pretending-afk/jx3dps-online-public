@@ -1,0 +1,81 @@
+import type { RootState } from '@/store'
+import type { 选中秘籍信息 } from '@/@types/秘籍'
+
+export type 方案类型 = '一键' | '二键' | '伪一键' | '多段'
+
+export interface 方案页 {
+  体态?: number
+  页名?: string
+  文本: string
+}
+
+/** 一个动作条按键：普通宏只有一页；伪一键宏按体态各放一个宏 */
+export interface 方案按键 {
+  页: 方案页[]
+}
+
+/** 按住某个键，直到它放出「次数」个技能；最后一段一直按到结束 */
+export interface 按键段 {
+  键: number
+  次数: number
+}
+
+export interface 方案候选 {
+  按键: 方案按键[]
+  按法: 按键段[]
+}
+
+export interface 方案请求 {
+  类型: 方案类型
+  心法: string
+  /** 模拟参数（不含测试循环） */
+  参数: Record<string, any>
+  循环: string[]
+  /** 算秒伤用的配装状态，与面板同一份 */
+  状态: Pick<RootState, 'data'>
+  评分: { 奇穴数据: string[]; 秘籍信息: 选中秘籍信息; 增益启用: boolean }
+  /** 切换到另一个宏时计 1 秒公共调息 */
+  宏间调息: boolean
+  /** 也用没和游戏核对过名字的 Buff 写条件；默认不用，免得宏在游戏里不生效 */
+  用未核对增益?: boolean
+  预算毫秒: number
+  种子?: number
+}
+
+export interface 方案按键结果 extends 方案按键 {
+  /** 这个键在按法里一共放了多少个技能 */
+  释放次数: number
+}
+
+export interface 按法说明 {
+  键: number
+  技能: string[]
+}
+
+export interface 方案结果 {
+  类型: 方案类型
+  成立: boolean
+  /** 不成立时的原因 */
+  原因?: string
+  按键: 方案按键结果[]
+  按法: 按法说明[]
+  秒伤: number
+  基准秒伤: number
+  /** 与目标循环逐个技能完全一致 */
+  完全一致: boolean
+  一致技能数: number
+  目标技能数: number
+  战斗时间: number
+  试算次数: number
+  /** 目标循环里宏放不了、已跳过的技能 */
+  跳过技能: string[]
+}
+
+export type 方案回复 =
+  | { 类型: '进度'; 说明: string; 比例: number; 秒伤?: number; 基准秒伤?: number }
+  | { 类型: '完成'; 结果: 方案结果 }
+  | { 类型: '失败'; 错误: string }
+
+export const 宏字数上限 = 128
+/** 秒伤损失超过这个比例，就算宏能一直放技能，也不再当作原来的循环 */
+export const 最大损失比例 = 0.3

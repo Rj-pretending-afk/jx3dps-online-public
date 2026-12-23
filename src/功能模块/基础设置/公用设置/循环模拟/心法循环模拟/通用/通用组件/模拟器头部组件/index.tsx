@@ -32,6 +32,7 @@ import { 模拟器配置环境, 读取心法配置, 复用心法配置, 获取�
 
 const 批量合并循环 = lazy(() => import('../批量合并循环'))
 const 循环优化 = lazy(() => import('../循环优化'))
+const 自动出宏 = lazy(() => import('../自动出宏'))
 
 const 加载模拟器引导 = () => import('@/功能模块/新手引导/模拟器引导')
 
@@ -118,6 +119,7 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
   const [导入文本, 设置导入文本] = useState('')
   const [批量合并展示, 设置批量合并展示] = useState(false)
   const [优化展示, 设置优化展示] = useState(false)
+  const [出宏展示, 设置出宏展示] = useState(false)
   const 工具区域编号 = useId()
 
   const 批量默认循环 = 心法数据.计算循环.filter((循环) => 循环.多挡位序列配置)
@@ -393,6 +395,15 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
             优化
           </Button>
         </Tooltip>
+        <Tooltip title='照着当前循环自动写 1 键、2 键、伪一键和多段宏，并算出各自的 DPS'>
+          <Button
+            size='small'
+            disabled={!模拟信息?.模拟参数 || cycle?.length < 2 || 模拟信息?.循环执行结果 === '异常'}
+            onClick={() => 设置出宏展示(true)}
+          >
+            出宏
+          </Button>
+        </Tooltip>
         <循环历史
           技能基础数据={模拟信息.技能基础数据}
           循环异常={模拟信息?.循环执行结果 === '异常'}
@@ -502,6 +513,11 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
       {优化展示 && (
         <Suspense fallback={null}>
           <循环优化 模拟信息={模拟信息} onClose={() => 设置优化展示(false)} />
+        </Suspense>
+      )}
+      {出宏展示 && (
+        <Suspense fallback={null}>
+          <自动出宏 模拟信息={模拟信息} onClose={() => 设置出宏展示(false)} />
         </Suspense>
       )}
       {批量合并展示 && 批量模拟配置 && (
