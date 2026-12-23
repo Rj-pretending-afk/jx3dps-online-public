@@ -106,6 +106,27 @@ export const 创建学习器 = (
   }
   const 原子表 = [...去重.values()].sort((左, 右) => (左.文本 < 右.文本 ? -1 : 1))
 
+  /** 玩家自己写的、但搜索时不许用的条件：留在他写的那一行，不抽给别的行 */
+  const 禁抽 = new Set<number>()
+  /** 找这个条件；目录里没有的也收下 */
+  const 找原子 = (文本: string) => {
+    const 已有 = 原子表.findIndex((项) => 项.文本 === 文本)
+    if (已有 >= 0) return 已有
+    const 条件 = 解析条件(文本, 说明)
+    const 序 = 原子表.push({ 文本, 位: 转位((项) => 判定条件(条件, 项.状态)) }) - 1
+    if (不用.test(文本) || !名称可用(文本)) 禁抽.add(序)
+    return 序
+  }
+  /** 找这个技能；循环里没用到的也收下，只是没有样本可学 */
+  const 找技能 = (技能: string) => {
+    const 已有 = 技能表.indexOf(技能)
+    if (已有 >= 0) return 已有
+    技能名.push(名称导出.技能(技能))
+    可放.push(new Uint32Array(格数))
+    该放.push(new Uint32Array(格数))
+    return 技能表.push(技能) - 1
+  }
+
   const 抽 = <T>(列表: T[]) => 列表[Math.floor(随机() * 列表.length)]
 
   const 建行 = (技能: number, 原子: number[], 符: ('&' | '|')[]): 宏行 => {
@@ -185,6 +206,7 @@ export const 创建学习器 = (
       if (!正数 || !负数) return []
       return 原子表
         .map(({ 位 }, 序) => ({ 序, 分: 数(位, 正) / 正数 - 数(位, 负) / 负数 }))
+        .filter((项) => !禁抽.has(项.序))
         .sort((左, 右) => 右.分 - 左.分)
         .slice(0, 60)
         .map((项) => 项.序)
@@ -193,10 +215,17 @@ export const 创建学习器 = (
   type 排名表 = ReturnType<typeof 排名>
 
   const 多试 = 原子表.flatMap(({ 文本 }, 序) => (该多试(文本) ? [序] : []))
+  /** 全部能抽的条件；没有禁用的时候不必每次重排 */
+  let 可抽列: number[] = []
+  const 可抽 = () => {
+    if (可抽列.length !== 原子表.length - 禁抽.size)
+      可抽列 = 原子表.flatMap((_, 序) => (禁抽.has(序) ? [] : [序]))
+    return 可抽列
+  }
   const 抽原子 = (名次: 排名表, 技能: number) => {
     if (多试.length && 随机() < 0.2) return 抽(多试)
     const 好 = 名次[技能]
-    if (!好.length || 随机() < 0.25) return Math.floor(随机() * 原子表.length)
+    if (!好.length || 随机() < 0.25) return 抽(可抽())
     return 好[Math.floor(随机() ** 2 * 好.length)]
   }
   const 随机行 = (名次: 排名表, 技能: number) => {
@@ -230,7 +259,8 @@ export const 创建学习器 = (
       const 原子 = 当前.原子.slice()
       const 第 = Math.floor(随机() * 原子.length)
       const 步 = (1 + Math.floor(随机() * 6)) * (随机() < 0.5 ? -1 : 1)
-      原子[第] = Math.min(原子表.length - 1, Math.max(0, 原子[第] + 步))
+      const 邻 = Math.min(原子表.length - 1, Math.max(0, 原子[第] + 步))
+      if (!禁抽.has(邻)) 原子[第] = 邻
       宏[位] = 建行(当前.技能, 原子, 当前.符)
     } else if (种类 < 0.9 && 当前.原子.length && 当前.原子.length < 3) {
       宏[位] = 建行(
@@ -295,7 +325,7 @@ export const 创建学习器 = (
     } = {},
   ): 宏 => {
     const 池 = 取技能池(范围)
-    const 候选 = 原子表.flatMap((_, 序) => (随机() < 丢弃 ? [] : [序]))
+    const 候选 = 可抽().filter(() => 随机() >= 丢弃)
     const 行表 = new Map<string, 宏行>()
     const 取行 = (技能: number, 原子: number[], 符: ('&' | '|')[]) => {
       const 键 = 技能 + ':' + 原子.join() + 符.join('')
@@ -367,6 +397,7 @@ export const 创建学习器 = (
     const 换 = (序: number, 行: 宏行) => 原.map((旧, i) => (i === 序 ? 行 : 旧))
     const 新列: 宏[] = []
     原子表.forEach(({ 位 }, 序) => {
+      if (禁抽.has(序)) return
       if (!((位[错 >> 5] >>> (错 & 31)) & 1)) {
         if (行号 < 0 || 原[行号].原子.length >= 3) return
         const { 技能, 原子, 符 } = 原[行号]
@@ -490,53 +521,59 @@ export const 创建学习器 = (
     return 宏
   }
 
+  /** 是不是「置顶」过的样子；玩家改成别的写法就不是了 */
+  const 已置顶 = (宏: 宏, 技能名称: string) =>
+    宏.every((行, 序) => (技能表[行.技能] === 技能名称) === !序) && !宏[0]?.原子.length
+
   /** 从宏里拿掉某个技能的所有行 */
   const 去技能 = (宏: 宏, 技能: string) => 宏.filter((行) => 技能表[行.技能] !== 技能)
 
-  /** 把导出的文本读回来；有认不出的条件或技能就不要了 */
-  const 导入 = (文本: string): 宏 | undefined => {
-    const 宏: 宏 = []
-    for (const 行 of 文本.split('\n').filter(Boolean)) {
-      const [, 条件, 名称] = 行.match(/^\/cast (?:(\S+) )?(\S+)$/) ?? []
-      const 技能 = 技能名.indexOf(名称)
-      const 原子 = (条件?.split(/[&|]/) ?? []).map((项) =>
-        原子表.findIndex(({ 文本 }) => 文本 === 项),
-      )
-      if (技能 < 0 || 原子.includes(-1)) return undefined
-      宏.push(建行(技能, 原子, (条件?.match(/[&|]/g) ?? []) as ('&' | '|')[]))
-    }
-    return 规整(宏)
-  }
-
-  /** 读玩家自己写的宏：条件不在目录里的也收下，循环里没有的技能、排除了的 Buff 条件去掉 */
-  const 读玩家宏 = (文本: string) => {
+  /** 把宏文本拆成一行行的技能和条件 */
+  const 读行列 = (文本: string) => {
     const { 页 } = 解析宏(文本, 说明)
     if (页.length > 1) throw new Error('一个框里只放一个宏，不要写 #page')
     const 行列 = 文本.split(/\r\n|\n|\r/)
-    const 去掉: string[] = []
-    const 去条件: string[] = []
-    const 宏: 宏 = []
-    for (const 语句 of 页[0].语句) {
+    return 页[0].语句.map((语句) => {
       if (语句.命令 === 'mcast') throw new Error('这里不支持 /mcast，请直接写技能')
-      const 技能 = 技能表.indexOf(语句.技能)
-      if (技能 < 0) {
-        去掉.push(名称导出.技能(语句.技能))
-        continue
-      }
       const 内容 = 行列[语句.行号 - 1].trim().replace(/^\/\w+\s+/, '')
       const 条件 = (
         内容.match(/^\[(.*?)\]/)?.[1] ??
         内容.match(/^(.*\S)\s+\S+$/)?.[1] ??
         ''
       ).replace(/\s+/g, '')
-      const 条件列 = 条件.split(/[&|]/).filter(Boolean)
-      const 原子 = 条件列.map((文本) => {
-        const 已有 = 原子表.findIndex((项) => 项.文本 === 文本)
-        if (已有 >= 0) return 已有
-        const 解析 = 解析条件(文本, 说明)
-        return 原子表.push({ 文本, 位: 转位((项) => 判定条件(解析, 项.状态)) }) - 1
-      })
-      let 新行 = 建行(技能, 原子, (条件.match(/[&|]/g) ?? []) as ('&' | '|')[])
+      return {
+        技能: 语句.技能,
+        条件列: 条件.split(/[&|]/).filter(Boolean),
+        符: (条件.match(/[&|]/g) ?? []) as ('&' | '|')[],
+      }
+    })
+  }
+
+  /** 把存下来的（可能是玩家改过的）宏读回来；读不懂就不要了。「原样」连重复的行也留着 */
+  const 导入 = (文本: string, 原样 = false): 宏 | undefined => {
+    if (!文本.trim()) return []
+    try {
+      const 宏 = 读行列(文本).map(({ 技能, 条件列, 符 }) =>
+        建行(找技能(技能), 条件列.map(找原子), 符),
+      )
+      return 原样 ? 宏 : 规整(宏)
+    } catch {
+      return undefined
+    }
+  }
+
+  /** 读玩家自己写的宏：条件不在目录里的也收下，循环里没有的技能、排除了的 Buff 条件去掉 */
+  const 读玩家宏 = (文本: string) => {
+    const 去掉: string[] = []
+    const 去条件: string[] = []
+    const 宏: 宏 = []
+    for (const { 技能: 名称, 条件列, 符 } of 读行列(文本)) {
+      const 技能 = 技能表.indexOf(名称)
+      if (技能 < 0) {
+        去掉.push(名称导出.技能(名称))
+        continue
+      }
+      let 新行 = 建行(技能, 条件列.map(找原子), 符)
       for (let 第 = 条件列.length - 1; 第 >= 0; 第--) {
         if (!被排除(条件列[第])) continue
         去条件.push(条件列[第])
@@ -555,6 +592,7 @@ export const 创建学习器 = (
     垫底,
     垫顶,
     置顶,
+    已置顶,
     真看,
     去技能,
     学,

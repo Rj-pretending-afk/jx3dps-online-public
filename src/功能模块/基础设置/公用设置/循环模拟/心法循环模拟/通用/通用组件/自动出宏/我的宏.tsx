@@ -1,11 +1,9 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import 模拟器上下文 from '@/功能模块/基础设置/公用设置/循环模拟/context'
-import { Alert, Button, Checkbox, Input, InputNumber, Segmented, Select, Tooltip } from 'antd'
-import { 解析宏 } from '../../宏解释/核心/解析'
+import { Alert, Button, Checkbox, InputNumber, Segmented, Select, Tooltip } from 'antd'
 import { 基础宏候选 } from '../../宏解释/方案/候选'
 import type { 打宏结果, 打宏请求 } from '../../宏解释/方案/打宏'
 import type { 基础宏 } from '../../宏解释/方案/类型'
-import { 宏字数上限 } from '../../宏解释/方案/类型'
 import { 创建宏任务 } from '../../宏解释/工具/运行任务'
 import type { 心法说明 } from '../../宏解释/类型'
 import { 取线程数 } from '@/工具函数/线程数'
@@ -13,26 +11,11 @@ import { 开始打宏, 多线程打宏 } from './打宏任务'
 import { 用法列表 } from './index'
 import type { 我的宏设置, 出宏设置 } from './存储'
 import { 起手手打 } from './分工设置'
+import 宏输入, { 检查 } from './宏输入'
 import styles from './index.module.less'
 
 /** 找手打时机花多少秒 */
 const 找时机秒 = 30
-
-/** 读一个宏，返回里面的技能；写得不对时返回错误 */
-const 检查 = (文本: string, 说明: 心法说明): { 技能: string[]; 错误?: string } => {
-  if (!文本.trim()) return { 技能: [] }
-  try {
-    const { 页 } = 解析宏(文本, 说明)
-    if (页.length > 1) return { 技能: [], 错误: '一个框里只放一个宏，不要写 #page' }
-    if (页[0].语句.some((行) => 行.命令 === 'mcast'))
-      return { 技能: [], 错误: '这里不支持 /mcast，请直接写技能' }
-    const 技能 = [...new Set(页[0].语句.flatMap((行) => ('技能' in 行 ? [行.技能] : [])))]
-    if (文本.trim().length > 宏字数上限) return { 技能, 错误: `超过 ${宏字数上限} 字` }
-    return { 技能 }
-  } catch (错误) {
-    return { 技能: [], 错误: (错误 as Error).message }
-  }
-}
 
 /** 填好的部分；什么都没填时返回 undefined */
 export const 取基础宏 = (我的宏: 我的宏设置): 基础宏 | undefined => {
@@ -119,27 +102,15 @@ export default function 我的宏({
   const 框 = (键: string, 名称: string, 文本: string, 更新: (文本: string) => void) => {
     const 问题 = 说明 ? 检查(文本, 说明).错误 : undefined
     return (
-      <div key={键} className={styles.宏}>
-        <div className={styles.宏头}>
-          <span className={styles.宏名}>{名称}</span>
-          <span className={styles.说明}>
-            {文本.trim().length}/{宏字数上限} 字
-          </span>
-        </div>
-        <Input.TextArea
-          className={styles.输入}
-          variant='borderless'
-          autoSize={{ minRows: 5, maxRows: 12 }}
-          spellCheck={false}
-          aria-label={名称}
-          placeholder={说明?.示例}
-          disabled={disabled}
-          status={问题 ? 'error' : undefined}
-          value={文本}
-          onChange={(e) => 更新(e.target.value)}
-        />
-        {问题 && <div className={styles.宏错误}>{问题}</div>}
-      </div>
+      <宏输入
+        key={键}
+        名称={名称}
+        文本={文本}
+        问题={问题}
+        示例={说明?.示例}
+        disabled={disabled}
+        更新={更新}
+      />
     )
   }
 

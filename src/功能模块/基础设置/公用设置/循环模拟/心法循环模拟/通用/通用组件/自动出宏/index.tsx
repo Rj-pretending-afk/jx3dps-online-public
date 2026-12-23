@@ -22,11 +22,11 @@ import CycleSimulatorContext from '../../../../context'
 import { 循环内容键 } from '../../../../use撤销循环'
 import { 生成实际技能序列, 获取实际技能数据 } from '../../通用函数'
 import { 创建宏存储 } from '../../宏解释/工具/配置存储'
-import { 对照方式, 收敛轮数, 已达标 } from '../../宏解释/方案/运行方案'
+import { 取辅助宏, 对照方式, 收敛轮数, 已达标 } from '../../宏解释/方案/运行方案'
 import type { 任务状态, 方案记录, 结束原因 } from '../../宏解释/方案/运行方案'
 import { 循环技能名 } from '../../宏解释/方案/分工'
 import { 宏字数上限 } from '../../宏解释/方案/类型'
-import type { 手打时机说明, 插入说明, 方案类型, 方案结果 } from '../../宏解释/方案/类型'
+import type { 手打时机说明, 插入说明, 方案存档, 方案类型, 方案结果 } from '../../宏解释/方案/类型'
 import { 开始出宏, 停止出宏, 时长文字, 取记录存储, 订阅出宏, 读取出宏 } from './出宏任务'
 import { 创建设置存储, 补全设置, 规则版本 } from './存储'
 import type { 出宏档案, 出宏设置 } from './存储'
@@ -34,6 +34,8 @@ import 分工设置, { 取有效辅助宏 } from './分工设置'
 import Buff清单 from './Buff清单'
 import 我的宏, { 取基础宏 } from './我的宏'
 import { 开始打宏 } from './打宏任务'
+import 改宏 from './改宏'
+import { 停止改宏, 取草稿存储, 模拟改宏, 订阅改宏, 读取改宏 } from './改宏任务'
 import { 结果候选 } from '../../宏解释/方案/候选'
 import styles from './index.module.less'
 
@@ -240,6 +242,9 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
   const 档案列 = useSyncExternalStore(记录存储.订阅, 记录存储.读取)
   const { 运行, 错误 } = useSyncExternalStore(订阅出宏, () => 读取出宏(心法.名称))
   const 运行中 = !!运行
+  const 草稿存储 = 取草稿存储(心法.名称)
+  useSyncExternalStore(草稿存储.订阅, 草稿存储.读取)
+  const 改宏态 = useSyncExternalStore(订阅改宏, () => 读取改宏(心法.名称))
 
   useEffect(() => {
     try {
@@ -362,22 +367,24 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
   const 显示档案 = 档案列.find((项) => 项.键 === 显示键)
   const 显示运行 = 运行?.键 === 显示键 ? 运行 : undefined
 
+  const 取出宏请求 = () =>
+    structuredClone({
+      ...请求!,
+      状态: { data: 数据 },
+      宏间调息,
+      用未核对增益,
+      不用增益,
+      手打影响,
+      起手含手打,
+      手打技能,
+      辅助宏,
+      基础宏,
+    })
   const 开始 = () => {
-    if (运行中 || !请求 || !选中.length) return
+    if (运行中 || 改宏态.在跑 || !请求 || !选中.length) return
     设置查看键(undefined)
     void 开始出宏({
-      请求: structuredClone({
-        ...请求,
-        状态: { data: 数据 },
-        宏间调息,
-        用未核对增益,
-        不用增益,
-        手打影响,
-        起手含手打,
-        手打技能,
-        辅助宏,
-        基础宏,
-      }),
+      请求: 取出宏请求(),
       档案: {
         键: 当前键,
         循环键: 循环内容键(cycle),
@@ -443,6 +450,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
   const 删记录 = (键: string) => {
     try {
       记录存储.保存(记录存储.读取().filter((项) => 项.键 !== 键))
+      草稿存储.删(键)
       设置查看键(undefined)
     } catch (异常) {
       message.error(异常 instanceof Error ? 异常.message : '删除失败')
@@ -537,6 +545,82 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
     )
   }
 
+  const 渲染操作 = (名称: string, 结果: 方案结果) => (
+    <Space wrap>
+      <Button size='small' onClick={() => 存入宏栏(名称, 结果)}>
+        存到宏栏
+      </Button>
+      {显示键 === 当前键 && (
+        <Tooltip title='把当前循环换成这个宏实际打出来的循环，可以撤销'>
+          <Button size='small' loading={在放} disabled={运行中} onClick={() => 放结果循环(结果)}>
+            放进循环模拟器
+          </Button>
+        </Tooltip>
+      )}
+    </Space>
+  )
+
+  /** 算出来的宏上自己改的一份 */
+  const 渲染改宏 = (名称: string, 类型: 方案类型, 对照: boolean, 最好: 方案结果) => {
+    if (!最好.存档 || !显示键) return null
+    const 草稿 = 草稿存储.找(显示键, 类型, 对照)
+    const 做 = (事: () => void) => {
+      try {
+        事()
+      } catch (异常) {
+        message.error(异常 instanceof Error ? 异常.message : '没有存下来')
+      }
+    }
+    const 存 = (存档: 方案存档, 模拟 = 草稿?.模拟) =>
+      做(() => 草稿存储.存({ 键: 显示键, 类型, 对照, 存档, 更新时间: Date.now(), 模拟 }))
+    const 从最好 = () =>
+      做(() =>
+        草稿存储.存({
+          键: 显示键,
+          类型,
+          对照,
+          存档: structuredClone(最好.存档!),
+          更新时间: Date.now(),
+        }),
+      )
+    if (!草稿)
+      return (
+        <Tooltip title='在这套宏上自己改，每打一个字就存，再模拟一遍看 DPS'>
+          <Button size='small' onClick={从最好}>
+            改这套宏
+          </Button>
+        </Tooltip>
+      )
+    const 是它 = (项?: { 键: string; 类型: 方案类型; 对照: boolean }) =>
+      !!项 && 项.键 === 显示键 && 项.类型 === 类型 && 项.对照 === 对照
+    return (
+      <改宏
+        心法={心法.名称}
+        参数={打宏参数?.参数 ?? {}}
+        草稿={草稿}
+        最好={最好}
+        辅助宏={取辅助宏(辅助宏, 对照) ?? []}
+        进度={是它(改宏态.在跑) ? 改宏态.在跑!.说明 : undefined}
+        错误={是它(改宏态.出错) ? 改宏态.出错!.错误 : undefined}
+        不能模拟={
+          显示键 !== 当前键
+            ? '循环、设置或配装和这条记录不一样，换回去才能模拟'
+            : 运行中
+              ? '正在计算，算完或停止后就能模拟'
+              : 改宏态.在跑
+                ? '正在模拟另一份'
+                : undefined
+        }
+        更改={(存档) => 存(存档)}
+        模拟={() => void 模拟改宏({ 请求: 取出宏请求(), 键: 显示键, 类型, 对照, 底: 最好 })}
+        停止={() => 停止改宏(心法.名称)}
+        恢复={从最好}
+        删除={() => 做(() => 草稿存储.删(显示键, 类型, 对照))}
+        操作={(结果) => 渲染操作(`${名称} 我改的`, 结果)}
+      />
+    )
+  }
+
   const 渲染结果 = (名称: string, 结果: 方案结果) => {
     if (!结果.成立)
       return <Alert type='error' showIcon message='无法生成' description={结果.原因} />
@@ -553,6 +637,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
         <div className={styles.数据}>
           <span className={styles.秒伤}>{结果.秒伤}</span>
           <span style={{ color: 变化.色, fontWeight: 500 }}>{变化.文字}</span>
+          {结果.改过 && <Tag color='blue'>从你改的宏来的</Tag>}
           <Tooltip title='宏打出来的技能，和当前循环按先后顺序对得上的个数'>
             <span className={styles.说明}>
               {结果.完全一致
@@ -710,23 +795,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
             {需手动.join('、')} 不在宏里，要自己手动做，DPS 按当前循环里的时间计入。
           </div>
         )}
-        <Space wrap>
-          <Button size='small' onClick={() => 存入宏栏(名称, 结果)}>
-            存到宏栏
-          </Button>
-          {显示键 === 当前键 && (
-            <Tooltip title='把当前循环换成这个宏实际打出来的循环，可以撤销'>
-              <Button
-                size='small'
-                loading={在放}
-                disabled={运行中}
-                onClick={() => 放结果循环(结果)}
-              >
-                放进循环模拟器
-              </Button>
-            </Tooltip>
-          )}
-        </Space>
+        {渲染操作(名称, 结果)}
       </>
     )
   }
@@ -780,7 +849,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
           type='info'
           showIcon
           message='照着当前循环自动写宏，再用模拟器把宏从头打一遍，和当前循环比 DPS。'
-          description={`每个宏不超过 ${宏字数上限} 字，只用宏规则里有的条件。同一条循环再算会接着上次最好的宏往上找，更差的自动丢掉。某种宏追平当前循环的 DPS 就停，其余的继续。`}
+          description={`每个宏不超过 ${宏字数上限} 字，只用宏规则里有的条件。同一条循环再算会接着上次最好的宏往上找，更差的自动丢掉。算出来的宏都能自己改，模拟出来更高的话，下次就从你那套往上算。某种宏追平当前循环的 DPS 就停，其余的继续。`}
         />
         <Space wrap>
           <Checkbox.Group
@@ -874,7 +943,11 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
               停止
             </Button>
           ) : (
-            <Button type='primary' disabled={!可运行 || !选中.length || 全部达标} onClick={开始}>
+            <Button
+              type='primary'
+              disabled={!可运行 || !选中.length || 全部达标 || !!改宏态.在跑}
+              onClick={开始}
+            >
               {全部达标 ? '已经追平，不用再算' : 有档 ? '接着算' : '开始生成'}
             </Button>
           )}
@@ -955,6 +1028,9 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
                   )}
                 </div>
               )}
+              {看对照[类型] && 对照结果
+                ? 渲染改宏(名称, 类型, true, 对照结果)
+                : 主结果 && 渲染改宏(名称, 类型, false, 主结果)}
               {看对照[类型] && 对照结果 ? (
                 渲染结果(名称, 对照结果)
               ) : 主结果 && (主结果.成立 || !主.态?.计算中) ? (
