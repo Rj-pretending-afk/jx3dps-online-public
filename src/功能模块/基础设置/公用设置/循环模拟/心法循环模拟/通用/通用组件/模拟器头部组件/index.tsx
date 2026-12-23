@@ -38,6 +38,7 @@ import { 模拟器配置环境, 读取心法配置, 复用心法配置, 获取�
 const 批量合并循环 = lazy(() => import('../批量合并循环'))
 const 循环优化 = lazy(() => import('../循环优化'))
 const 自动出宏 = lazy(() => import('../自动出宏'))
+const 宏库 = lazy(() => import('../宏库'))
 
 const 加载模拟器引导 = () => import('@/功能模块/新手引导/模拟器引导')
 
@@ -125,6 +126,7 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
   const [批量合并展示, 设置批量合并展示] = useState(false)
   const [优化展示, 设置优化展示] = useState(false)
   const [出宏展示, 设置出宏展示] = useState(false)
+  const [宏库展示, 设置宏库展示] = useState(false)
   /** 打开过一次就一直留着，收起再展开时停在原来的位置 */
   const [出宏已开, 设置出宏已开] = useState(false)
   const 打开出宏 = () => {
@@ -473,6 +475,11 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
             出宏
           </Button>
         </Tooltip>
+        <Tooltip title='按心法存着的宏，能改名、改字、复制，看哪套用在当前循环'>
+          <Button size='small' onClick={() => 设置宏库展示(true)}>
+            宏库
+          </Button>
+        </Tooltip>
         <循环历史
           技能基础数据={模拟信息.技能基础数据}
           循环异常={模拟信息?.循环执行结果 === '异常'}
@@ -587,6 +594,11 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
       {出宏已开 && (
         <Suspense fallback={null}>
           <自动出宏 open={出宏展示} 模拟信息={模拟信息} onClose={() => 设置出宏展示(false)} />
+        </Suspense>
+      )}
+      {宏库展示 && (
+        <Suspense fallback={null}>
+          <宏库 open onClose={() => 设置宏库展示(false)} />
         </Suspense>
       )}
       {批量合并展示 && 批量模拟配置 && (

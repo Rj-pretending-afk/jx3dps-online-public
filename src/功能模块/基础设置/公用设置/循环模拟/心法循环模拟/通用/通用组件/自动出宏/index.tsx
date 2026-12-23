@@ -26,7 +26,7 @@ import { 取辅助宏, 对照方式, 收敛轮数, 已达标 } from '../../宏�
 import type { 任务状态, 方案记录, 结束原因 } from '../../宏解释/方案/运行方案'
 import { 循环技能名 } from '../../宏解释/方案/分工'
 import { 宏字数上限 } from '../../宏解释/方案/类型'
-import type { 手打时机说明, 插入说明, 方案存档, 方案类型, 方案结果 } from '../../宏解释/方案/类型'
+import type { 插入说明, 方案存档, 方案类型, 方案结果 } from '../../宏解释/方案/类型'
 import { 开始出宏, 停止出宏, 时长文字, 取记录存储, 订阅出宏, 读取出宏 } from './出宏任务'
 import { 创建设置存储, 补全设置, 规则版本 } from './存储'
 import type { 出宏档案, 出宏设置 } from './存储'
@@ -37,6 +37,11 @@ import { 开始打宏 } from './打宏任务'
 import 改宏 from './改宏'
 import { 停止改宏, 取草稿存储, 模拟改宏, 订阅改宏, 读取改宏 } from './改宏任务'
 import { 结果候选 } from '../../宏解释/方案/候选'
+import { 指纹 } from '@/工具函数/指纹'
+import { 宏标题, 换宏说明, 时机说法, 条件说法, 键号 } from './说明'
+import { 取宏库 } from '../宏库/存储'
+import type { 新宏套 } from '../宏库/存储'
+import { 我的宏转宏套, 结果转宏套 } from '../宏库/转换'
 import styles from './index.module.less'
 
 const 类型表: { 类型: 方案类型; 名称: string; 说明: string }[] = [
@@ -72,48 +77,6 @@ const 结束文字: Record<结束原因, string> = {
   停止: '手动停止，还可以接着算',
   失败: '',
 }
-/** 短指纹，用来认出「同一条循环、同一套配装和设置」 */
-const 指纹 = (文本: string) => {
-  let 甲 = 0xdeadbeef
-  let 乙 = 0x41c6ce57
-  for (let i = 0; i < 文本.length; i++) {
-    const 码 = 文本.charCodeAt(i)
-    甲 = Math.imul(甲 ^ 码, 2654435761)
-    乙 = Math.imul(乙 ^ 码, 1597334677)
-  }
-  return (甲 >>> 0).toString(36) + (乙 >>> 0).toString(36)
-}
-const 圈号 = ['①', '②', '③', '④', '⑤', '⑥']
-
-/** 起手宏不算键，不编号 */
-const 键号 = ({ 按键 }: 方案结果, 键: number) =>
-  按键[键]?.名称 === '起手宏' ? '起手宏' : 圈号[按键[0]?.名称 === '起手宏' ? 键 - 1 : 键]
-
-/** 宏条件说成人话，给手打的人看 */
-const 条件说法 = (条件: string) =>
-  条件
-    .split('&')
-    .map((项) => {
-      const [, 目标, 类, 名, 比, 值] =
-        项.match(
-          /^(t?)(nobuff|bufftime|buff|last_skill|skill_notin_cd)[:=]([^<>=]+)([<>=]?)(.*)$/,
-        ) ?? []
-      if (!类) {
-        const [, 充能, 数名, 符, 数] = 项.match(/^(skill_energy:)?([^<>=]+)([<>=])(.*)$/) ?? []
-        if (!数名) return 项
-        const 量 = 符 === '<' ? `少于 ${数}` : 符 === '>' ? `多于 ${数}` : `是 ${数}`
-        return 充能 ? `「${数名}」可用次数${量}` : `${数名}${量}`
-      }
-      const 谁 = 目标 ? '目标' : '自己'
-      const 数 = 比 === '<' ? `少于 ${值}` : 比 === '>' ? `多于 ${值}` : 值
-      if (类 === 'last_skill') return `刚放完「${名}」`
-      if (类 === 'skill_notin_cd') return `「${名}」好了`
-      if (类 === 'nobuff') return `${谁}身上没有「${名}」`
-      if (类 === 'bufftime') return `${谁}身上的「${名}」剩余${数} 秒`
-      return 比 ? `${谁}身上的「${名}」${数} 层` : `${谁}身上有「${名}」`
-    })
-    .join('，而且')
-
 const 晚按文字 = ({ 晚按 }: 方案结果) =>
   晚按 && (
     <span className={styles.说明}>
@@ -121,44 +84,6 @@ const 晚按文字 = ({ 晚按 }: 方案结果) =>
       {晚按.map(({ 秒, 秒伤 }) => `${秒} 秒 ${秒伤 ? `${秒伤} DPS` : '宏会卡住'}`).join('，')}
     </span>
   )
-const 时机说法 = ({ 前, 前次, 后, 后次, 增益, 次数 }: 手打时机说明) =>
-  [
-    前.length ? `前面固定是 ${前.join(' → ')}（${前次}/${次数} 次）` : '前面没有固定搭配',
-    后.length ? `后面固定接 ${后.join(' → ')}（${后次}/${次数} 次）` : '后面没有固定搭配',
-    增益.length ? `按完多出 ${增益.join('、')}` : '',
-  ]
-    .filter(Boolean)
-    .join('；')
-
-/** 什么时候换哪个宏，一句一条 */
-const 换宏说明 = (结果: 方案结果) => {
-  const { 段 = [], 按键 } = 结果
-  if (!段.length) return []
-  const 末 = 段[段.length - 1]
-  const 号 = (键: number) => 键号(结果, 键)
-  const 句: string[] = []
-  if (段.length > 1) {
-    const { 直到, 遍 = 1, 次数 } = 段[0]
-    const 时机 = 直到 ? `放出${遍 > 1 ? `第 ${遍} 次` : ''}「${直到}」` : `放够 ${次数} 个技能`
-    句.push(`开打先按起手宏，${时机}后换 ${号(末.键)}，之后不再按起手宏`)
-  }
-  for (const { 键, 条件, 技能 } of 末.规则 ?? []) {
-    if (条件) {
-      const 名 = 条件.slice(条件.indexOf(':') + 1)
-      if (条件.startsWith('skill_notin_cd:')) 句.push(`「${名}」好了就按 ${号(键)}`)
-      else {
-        const 谁 = 条件.startsWith('tbuff:') ? '目标' : '自己'
-        句.push(`${谁}身上有「${名}」时按 ${号(键)}，没有时按 ${号(末.键)}`)
-      }
-    } else 句.push(`放出「${技能}」后${键 === 末.键 ? '换回' : '按'} ${号(键)}`)
-  }
-  按键.forEach(({ 页 }, 键) => {
-    if (页[0].体态 !== undefined && 页.length < 按键[末.键].页.length)
-      句.push(`${号(键)} 只用在 ${页[0].页名} 动作条，另一个动作条照样按 ${号(末.键)}`)
-  })
-  return [...new Set(句)]
-}
-
 const 复制 = async (文本: string) => {
   try {
     await navigator.clipboard.writeText(文本)
@@ -407,12 +332,23 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
       )
       if (!基础) {
         message.error(`当前心法找不到技能「${技能名称}」，没有放回`)
-        return
+        return false
       }
       新.push({ ...基础, 额外信息 })
     }
     上下文.setCycle(新)
     message.success(说法 + '，可按 Ctrl+Z 撤销')
+    return true
+  }
+  /** 记进宏库；这条循环再出现时，首页就知道该用哪套宏 */
+  const 存宏库 = (套: 新宏套 | undefined, 序列列: string[][], 提示 = true) => {
+    if (!套) return
+    try {
+      取宏库(心法.名称).存(套, 序列列)
+      if (提示) message.success('已存进宏库')
+    } catch (异常) {
+      message.error(异常 instanceof Error ? 异常.message : '没有存进宏库')
+    }
   }
   const 放进模拟器 = (序列: string[]) =>
     换循环(
@@ -439,7 +375,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
           候选: 结果候选(结果),
         }),
       )
-      放进模拟器(序列)
+      if (放进模拟器(序列)) 存宏库(结果转宏套(结果), [序列, 请求.循环], false)
     } catch (异常) {
       message.error(异常 instanceof Error ? 异常.message : '生成循环失败')
     } finally {
@@ -550,6 +486,16 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
       <Button size='small' onClick={() => 存入宏栏(名称, 结果)}>
         存到宏栏
       </Button>
+      <Tooltip title='存一份到宏库，以后这条循环再用时，首页也看得到'>
+        <Button
+          size='small'
+          onClick={() =>
+            存宏库(结果转宏套(结果, 名称), 显示档案 ? [生成实际技能序列(显示档案.循环)] : [])
+          }
+        >
+          存进宏库
+        </Button>
+      </Tooltip>
       {显示键 === 当前键 && (
         <Tooltip title='把当前循环换成这个宏实际打出来的循环，可以撤销'>
           <Button size='small' loading={在放} disabled={运行中} onClick={() => 放结果循环(结果)}>
@@ -687,19 +633,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
             键.页.map((页) => (
               <宏文本
                 key={`${i}-${页.体态 ?? ''}`}
-                标题={
-                  主键数 === 1 && 键.名称 !== '起手宏'
-                    ? 页.页名
-                      ? `${页.页名} 动作条`
-                      : 结果.按键.length > 1
-                        ? '循环宏'
-                        : 结果.辅助.length
-                          ? '主宏'
-                          : '宏'
-                    : 键.名称 === '起手宏'
-                      ? '起手宏（只在开打时用一次，不算键）'
-                      : `${键号(结果, i)} ${键.名称 ?? `宏 ${i + 1}`}${页.页名 ? ` · ${页.页名} 动作条` : ''}`
-                }
+                标题={宏标题(结果, i, 页.页名)}
                 文本={页.文本}
               />
             )),
@@ -932,7 +866,9 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
             有循环={cycle?.length > 0}
             常用技能={常用技能}
             disabled={运行中}
-            放进模拟器={放进模拟器}
+            放进模拟器={(序列, 秒伤) => {
+              if (放进模拟器(序列)) 存宏库(我的宏转宏套(设置.我的宏, 秒伤), [序列], false)
+            }}
           />
         )}
         <Buff清单 设置={设置} 更改={更改} 请求={列增益参数} open={open} disabled={运行中} />

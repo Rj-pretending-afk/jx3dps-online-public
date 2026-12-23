@@ -1,0 +1,78 @@
+.容器 {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.行 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.名称 {
+  width: 180px;
+}
+
+.说明,
+.字数 {
+  flex: none;
+  color: #888;
+  font-size: 12px;
+}
+
+.超字 {
+  flex: none;
+  color: #cf1322;
+  font-size: 12px;
+}
+
+.卡片 {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #eee;
+  border-radius: 6px;
+}
+
+.宏列 {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
+}
+
+.宏 {
+  min-width: 0;
+  border: 1px solid #eee;
+  border-radius: 4px;
+}
+
+.宏头 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #eee;
+}
+
+.宏名 {
+  flex: 1;
+  font-weight: 500;
+}
+
+.文本 {
+  margin: 0;
+  padding: 8px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.输入 {
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 20px;
+}

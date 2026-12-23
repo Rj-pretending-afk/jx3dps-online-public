@@ -41,7 +41,7 @@ interface 我的宏属性 {
   有循环: boolean
   常用技能: string[]
   disabled: boolean
-  放进模拟器: (序列: string[]) => void
+  放进模拟器: (序列: string[], 秒伤: number) => void
 }
 
 export default function 我的宏({
@@ -361,7 +361,7 @@ export default function 我的宏({
             </>
           }
           action={
-            <Button size='small' type='primary' onClick={() => 放进模拟器(结果.序列)}>
+            <Button size='small' type='primary' onClick={() => 放进模拟器(结果.序列, 结果.秒伤)}>
               {有循环 ? '换掉当前循环' : '放进循环模拟器'}
             </Button>
           }
