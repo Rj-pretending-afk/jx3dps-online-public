@@ -21,7 +21,10 @@ import CycleSimulatorContext from '../../../../context'
 import { 循环内容键 } from '../../../../use撤销循环'
 import { 生成实际技能序列 } from '../../通用函数'
 import type { 循环基础技能数据类型 } from '../../通用框架/类型定义/技能'
-import { 运行循环优化 } from './优化器'
+import { 运行循环优化, 更好 } from './优化器'
+import { use不推迟技能 } from '../不推迟技能/存储'
+import { 推迟容差秒 } from './推迟检测'
+import type { 推迟记录 } from './推迟检测'
 import { 计算差异 } from './搜索'
 import type { 差异项 } from './搜索'
 import type { 优化进度, 优化结果, 改动 } from './类型'
@@ -83,9 +86,11 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
   const [线程数, 设置线程数] = useState(默认线程数)
   const [允许改动, 设置允许改动] = useState<改动类型[]>(全部改动)
   const [保持时长, 设置保持时长] = useState(true)
+  const { 列表: 不推迟全部, 切换: 切换不推迟 } = use不推迟技能(心法.名称)
+  const [遵守不推迟, 设置遵守不推迟] = useState(true)
   const [运行中, 设置运行中] = useState(false)
   const [进度, 设置进度] = useState<优化进度>()
-  const [结果, 设置结果] = useState<优化结果 & { 起始键: string }>()
+  const [结果, 设置结果] = useState<优化结果 & { 起始键: string; 检查推迟: boolean }>()
   const [错误, 设置错误] = useState('')
   const 控制器 = useRef<AbortController>()
 
@@ -109,6 +114,16 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
     })
     return { 词表, 词条目, 初始序列 }
   }, [cycle])
+
+  // 只有出现在当前循环里的不推迟技能才有意义
+  const 循环技能名 = useMemo(() => new Set(词条目.map((项) => 项?.技能名称)), [词条目])
+  const 生效不推迟 = useMemo(
+    () => 不推迟全部.filter((名) => 循环技能名.has(名)),
+    [不推迟全部, 循环技能名],
+  )
+  const 技能图标 = (名: string) =>
+    词条目.find((项) => 项?.技能名称 === 名)?.图标 ||
+    模拟信息?.技能基础数据?.find((项) => 项?.技能名称 === 名)?.图标
 
   const 延迟显示 =
     自定义延迟毫秒 !== undefined
@@ -150,13 +165,15 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
           最远移动: 6,
         },
         评分: (模拟) => 评分器(模拟.技能详情, 模拟.战斗时间),
+        不推迟: 遵守不推迟 ? 生效不推迟 : undefined,
         预算毫秒: 时间预算 * 1000,
         线程数,
         最多缩短秒: 保持时长 ? 1 : undefined,
         signal: 当前控制器.signal,
         进度: (当前) => 设置进度(当前),
       })
-      if (控制器.current === 当前控制器) 设置结果({ ...结果, 起始键 })
+      if (控制器.current === 当前控制器)
+        设置结果({ ...结果, 起始键, 检查推迟: 遵守不推迟 && 生效不推迟.length > 0 })
     } catch (异常) {
       if (当前控制器.signal.aborted) return
       设置错误(异常 instanceof Error ? 异常.message : '优化失败')
@@ -174,7 +191,8 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
 
   const 差异 = useMemo(() => (结果 ? 计算差异(结果.基准.序列, 结果.最佳.序列) : []), [结果])
   const 片段 = useMemo(() => 差异片段(差异), [差异])
-  const 有提升 = !!结果 && 结果.最佳.秒伤 > 结果.基准.秒伤
+  const 有提升 = !!结果 && 更好(结果.最佳, 结果.基准)
+  const 检查了推迟 = !!结果?.检查推迟
   const 循环已变化 = !!结果 && 结果.起始键 !== 循环内容键(cycle)
   const 基准偏差 =
     结果 && 模拟DPS结果?.秒伤 && !循环已变化
@@ -185,7 +203,11 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
     if (!结果 || !有提升) return
     // 词条目保存的是原循环里的技能对象（含额外信息），直接拼回去
     setCycle(结果.最佳.序列.map((词) => 词条目[词]))
-    message.success(`已应用优化结果：秒伤 ${结果.基准.秒伤} → ${结果.最佳.秒伤}，可按 Ctrl+Z 撤销`)
+    message.success(
+      `已应用优化结果：秒伤 ${结果.基准.秒伤} → ${结果.最佳.秒伤}${
+        检查了推迟 ? `，推迟 ${结果.基准.推迟次数} → ${结果.最佳.推迟次数} 次` : ''
+      }，可按 Ctrl+Z 撤销`,
+    )
     onClose()
   }
 
@@ -269,6 +291,41 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
               </Checkbox>
             </Tooltip>
           </div>
+          <div className={styles.设置项}>
+            <Tooltip
+              title={`在模拟器头部点「不推迟」再点下方技能按钮来标记。勾选后，优化不会为了秒伤把这些技能往后压：它们已经能放时先放了别的技能（晚了超过 ${推迟容差秒} 秒）算一次推迟，优化结果的推迟次数不能比当前循环多。充能技能有一层就算能放。检查要多做模拟，搜索会慢一些。`}
+            >
+              <Checkbox
+                checked={遵守不推迟}
+                disabled={运行中 || !生效不推迟.length}
+                onChange={(e) => 设置遵守不推迟(e.target.checked)}
+              >
+                不推迟的技能
+              </Checkbox>
+            </Tooltip>
+            {生效不推迟.length ? (
+              生效不推迟.map((名) => (
+                <Tooltip key={名} title='点击取消不推迟'>
+                  <span
+                    className={styles.不推迟标签}
+                    role='button'
+                    tabIndex={0}
+                    onClick={() => !运行中 && 切换不推迟(名)}
+                    onKeyDown={(e) => e.key === 'Enter' && !运行中 && 切换不推迟(名)}
+                  >
+                    {技能图标(名) ? (
+                      <img className={styles.图标} src={技能图标(名)} alt='' />
+                    ) : null}
+                    {名} ×
+                  </span>
+                </Tooltip>
+              ))
+            ) : (
+              <span className={styles.说明}>
+                还没有标记（在模拟器头部点「不推迟」，再点下方技能按钮）
+              </span>
+            )}
+          </div>
         </div>
         <Space>
           {运行中 ? (
@@ -341,6 +398,13 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
                   ) : null
                 }
               />
+              {检查了推迟 ? (
+                <Statistic
+                  title='不推迟技能被推迟'
+                  value={`${结果.基准.推迟次数} → ${结果.最佳.推迟次数} 次`}
+                  valueStyle={结果.最佳.推迟次数 > 0 ? { color: '#d46b08' } : { color: '#389e0d' }}
+                />
+              ) : null}
               <Statistic
                 title='战斗时间'
                 value={`${结果.基准.战斗时间.toFixed(2)} → ${结果.最佳.战斗时间.toFixed(2)} 秒`}
@@ -351,6 +415,16 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
               {(结果.用时毫秒 / 1000).toFixed(1)} 秒，{结果.速度.toFixed(1)} 条/秒，最佳结果刷新{' '}
               {结果.提升次数} 次。
             </div>
+            {检查了推迟 && 结果.最佳.推迟记录?.length ? (
+              <推迟明细
+                标题={
+                  有提升
+                    ? '优化结果里被推迟的地方（当前循环本来就有，优化没有增加）'
+                    : '当前循环里被推迟的地方'
+                }
+                记录={结果.最佳.推迟记录}
+              />
+            ) : null}
             {有提升 ? (
               <>
                 <div className={styles.标题}>
@@ -386,12 +460,32 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
               <Alert
                 type='info'
                 showIcon
-                message='这次没有找到秒伤更高的循环，可以延长搜索时间或放开更多改动类型再试。'
+                message={
+                  检查了推迟
+                    ? '这次没有找到不增加推迟、秒伤又更高的循环，可以延长搜索时间或放开更多改动类型再试。'
+                    : '这次没有找到秒伤更高的循环，可以延长搜索时间或放开更多改动类型再试。'
+                }
               />
             )}
           </div>
         )}
       </div>
     </Drawer>
+  )
+}
+
+function 推迟明细({ 标题, 记录 }: { 标题: string; 记录: 推迟记录[] }) {
+  return (
+    <div>
+      <div className={styles.标题}>{标题}</div>
+      <ul className={styles.推迟列表}>
+        {记录.slice(0, 8).map((项, i) => (
+          <li key={i}>
+            第 {项.位置} 个 {项.技能}：能提前 {项.提前秒.toFixed(2)} 秒，被 {项.让位技能} 占了
+          </li>
+        ))}
+        {记录.length > 8 ? <li>……共 {记录.length} 处</li> : null}
+      </ul>
+    </div>
   )
 }

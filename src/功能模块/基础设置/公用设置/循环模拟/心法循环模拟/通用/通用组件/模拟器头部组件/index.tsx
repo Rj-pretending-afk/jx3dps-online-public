@@ -23,6 +23,8 @@ import CycleSimulatorContext from '../../../../context'
 import { 曲线数据点 } from '../战斗曲线弹窗/use战斗曲线'
 import 循环草稿 from '../循环草稿'
 import 循环历史 from '../循环历史'
+import 不推迟标记 from '../不推迟技能'
+import { use不推迟技能 } from '../不推迟技能/存储'
 import { RedoOutlined, ThunderboltOutlined, UndoOutlined } from '@ant-design/icons'
 import 异步内容 from '@/功能模块/功能说明/异步内容'
 import type { 批量模拟配置 as 批量模拟配置类型 } from '../批量合并循环/类型'
@@ -122,6 +124,8 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
   const [出宏展示, 设置出宏展示] = useState(false)
   /** 打开过一次就一直留着，收起面板时计算和结果都不丢 */
   const [出宏已开, 设置出宏已开] = useState(false)
+  const [不推迟设置中, 设置不推迟设置中] = useState(false)
+  const { 列表: 不推迟列表 } = use不推迟技能(心法数据.名称)
   const 工具区域编号 = useId()
 
   const 批量默认循环 = 心法数据.计算循环.filter((循环) => 循环.多挡位序列配置)
@@ -397,6 +401,23 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
             优化
           </Button>
         </Tooltip>
+        <Tooltip title='点下方技能按钮标记「不推迟」：⚡优化时这些技能能放就放，不会为了更高秒伤往后压（实战里压技能容易丢伤害）'>
+          <Button
+            size='small'
+            type={不推迟设置中 ? 'primary' : 'default'}
+            onClick={() => 设置不推迟设置中(!不推迟设置中)}
+          >
+            {不推迟设置中
+              ? '完成标记'
+              : `不推迟${不推迟列表.length ? `（${不推迟列表.length}）` : ''}`}
+          </Button>
+        </Tooltip>
+        <不推迟标记
+          心法={心法数据.名称}
+          技能基础数据={模拟信息.技能基础数据}
+          设置中={不推迟设置中}
+          设置设置中={设置不推迟设置中}
+        />
         <Tooltip title='照着当前循环自动写 1 键、2 键、伪一键和多段宏，并算出各自的 DPS'>
           <Button
             size='small'

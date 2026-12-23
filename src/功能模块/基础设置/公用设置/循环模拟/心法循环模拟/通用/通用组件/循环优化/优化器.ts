@@ -11,6 +11,8 @@ export interface 循环优化选项 {
   词表: string[]
   初始序列: number[]
   邻域: 邻域配置
+  /** 不推迟的技能名：候选循环里这些技能被推迟的次数不能比原循环多 */
+  不推迟?: string[]
   /** 主线程上把模拟结果算成秒伤（与面板同一口径） */
   评分: (结果: 单次模拟结果) => number
   预算毫秒: number
@@ -55,6 +57,8 @@ const 启动线程池 = async (选项: 循环优化选项) => {
             心法: 选项.心法,
             基础参数: 选项.基础参数,
             词表: 选项.词表,
+            不推迟: 选项.不推迟,
+            可编辑: [...选项.邻域.可编辑],
           }
           线.postMessage(请求)
         })
@@ -67,13 +71,21 @@ const 启动线程池 = async (选项: 循环优化选项) => {
   return { 线程, 终止全部 }
 }
 
-const 评估一次 = (线: Worker, 编号: number, 序列: number[]) =>
+export const 更好 = (甲: 候选, 乙: 候选) => 甲.秒伤 > 乙.秒伤
+
+const 评估一次 = (线: Worker, 编号: number, 序列: number[], 推迟?: { 上限?: number }) =>
   new Promise<Extract<优化线程回复, { 类型: '结果' }>>((resolve, reject) => {
     线.onmessage = ({ data }: MessageEvent<优化线程回复>) => {
       if (data.类型 === '结果' && data.编号 === 编号) resolve(data)
     }
     线.onerror = (事件) => reject(new Error(事件.message || '模拟线程异常'))
-    const 请求: 优化线程请求 = { 类型: '评估', 编号, 序列 }
+    const 请求: 优化线程请求 = {
+      类型: '评估',
+      编号,
+      序列,
+      检查推迟: !!推迟,
+      推迟上限: 推迟?.上限,
+    }
     线.postMessage(请求)
   })
 
@@ -112,12 +124,23 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
     if (!回复.结果) return undefined
     const 秒伤 = 评分(回复.结果)
     if (!Number.isFinite(秒伤) || 秒伤 <= 0) return undefined
-    return { 序列, 键: 序列键(序列), 秒伤, 战斗时间: 回复.结果.战斗时间 } as 候选
+    return {
+      序列,
+      键: 序列键(序列),
+      秒伤,
+      战斗时间: 回复.结果.战斗时间,
+      推迟次数: 回复.推迟次数 ?? 0,
+      推迟记录: 回复.推迟记录,
+    } as 候选
   }
 
   try {
     // 先在 Worker 里模拟一次当前循环，作为基准
-    const 基准回复 = await 可中止(评估一次(线程[0], 编号++, 选项.初始序列), signal)
+    const 检查推迟 = !!选项.不推迟?.length
+    const 基准回复 = await 可中止(
+      评估一次(线程[0], 编号++, 选项.初始序列, 检查推迟 ? {} : undefined),
+      signal,
+    )
     const 基准 = 打分(选项.初始序列, 基准回复)
     if (!基准)
       throw new Error(基准回复.错误 ? `当前循环模拟异常：${基准回复.错误}` : '当前循环没有有效秒伤')
@@ -139,6 +162,8 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
         基准秒伤: 基准.秒伤,
         最佳秒伤: 最佳.秒伤,
         最佳战斗时间: 最佳.战斗时间,
+        基准推迟次数: 基准.推迟次数,
+        最佳推迟次数: 最佳.推迟次数,
         提升次数,
         速度: 已评估 / Math.max(0.001, 用时毫秒 / 1000),
         平均模拟毫秒: 已评估 ? 模拟总毫秒 / 已评估 : 0,
@@ -148,12 +173,12 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
     const 加入束 = (候: 候选) => {
       if (候.战斗时间 < 最短战斗时间) return
       有效++
-      if (候.秒伤 > 最佳.秒伤) {
+      if (更好(候, 最佳)) {
         最佳 = 候
         提升次数++
       }
-      if (束.length < 束宽 || 候.秒伤 > 束[束.length - 1].秒伤) {
-        束 = [...束, 候].sort((a, b) => b.秒伤 - a.秒伤).slice(0, 束宽)
+      if (束.length < 束宽 || 更好(候, 束[束.length - 1])) {
+        束 = [...束, 候].sort((a, b) => (更好(a, b) ? -1 : 更好(b, a) ? 1 : 0)).slice(0, 束宽)
       }
     }
 
@@ -178,7 +203,19 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
         if (!子) return
         const 回复 = await 评估一次(线, 编号++, 子)
         if (signal.aborted) return
-        const 候 = 打分(子, 回复)
+        let 候 = 打分(子, 回复)
+        // 推迟检查要多做很多次模拟，只对能进束的候选做：推迟次数不能比原循环多
+        if (
+          候 &&
+          检查推迟 &&
+          候.战斗时间 >= 最短战斗时间 &&
+          (束.length < 束宽 || 更好(候, 束[束.length - 1]))
+        ) {
+          const 检查 = await 评估一次(线, 编号++, 子, { 上限: 基准.推迟次数 })
+          if (signal.aborted) return
+          if (!检查.结果 || (检查.推迟次数 ?? 0) > 基准.推迟次数) 候 = undefined
+          else 候 = { ...候, 推迟次数: 检查.推迟次数 ?? 0, 推迟记录: 检查.推迟记录 }
+        }
         if (候) 加入束(候)
         if (performance.now() - 上次进度 > 250) {
           上次进度 = performance.now()

@@ -1,0 +1,53 @@
+.提示 {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 16px;
+  border-radius: 8px;
+  background: rgba(20, 24, 33, 0.92);
+  color: #fff;
+  font-size: 13px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+
+:global {
+  .cycle-no-delay-marked {
+    position: relative;
+
+    &::after {
+      content: '不推迟';
+      position: absolute;
+      top: -6px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 0 4px;
+      border-radius: 4px;
+      background: #d46b08;
+      color: #fff;
+      font-size: 10px;
+      line-height: 15px;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 2;
+    }
+  }
+
+  .cycle-no-delay-picking {
+    .cycle-add-btn-wrap {
+      cursor: pointer;
+      outline: 1px dashed #fa8c16;
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    .cycle-no-delay-marked .cycle-add-btn-wrap {
+      outline-style: solid;
+      outline-width: 2px;
+    }
+  }
+}
