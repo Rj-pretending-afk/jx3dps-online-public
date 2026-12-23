@@ -8,9 +8,14 @@ import type { 基础宏 } from '../../宏解释/方案/类型'
 import { 宏字数上限 } from '../../宏解释/方案/类型'
 import { 创建宏任务 } from '../../宏解释/工具/运行任务'
 import type { 心法说明 } from '../../宏解释/类型'
-import { 开始打宏 } from './打宏任务'
+import { 取线程数 } from '@/工具函数/线程数'
+import { 开始打宏, 多线程打宏 } from './打宏任务'
+import { 用法列表 } from './index'
 import type { 我的宏设置, 出宏设置 } from './存储'
 import styles from './index.module.less'
+
+/** 找手打时机花多少秒 */
+const 找时机秒 = 30
 
 /** 读一个宏，返回里面的技能；写得不对时返回错误 */
 const 检查 = (文本: string, 说明: 心法说明): { 技能: string[]; 错误?: string } => {
@@ -50,6 +55,7 @@ interface 我的宏属性 {
   请求: Omit<打宏请求, '候选' | '秒'>
   /** 当前循环的秒伤，没有循环时不比 */
   有循环: boolean
+  常用技能: string[]
   disabled: boolean
   放进模拟器: (序列: string[]) => void
 }
@@ -60,6 +66,7 @@ export default function 我的宏({
   更改,
   请求,
   有循环,
+  常用技能,
   disabled,
   放进模拟器,
 }: 我的宏属性) {
@@ -140,6 +147,12 @@ export default function 我的宏({
     我的宏.起手,
     ...(分体态 ? 页名列.map((页名) => 我的宏.体态[页名] ?? '') : [我的宏.主]),
   ]
+  const 主宏技能 = 说明 ? 全部文本.slice(1).flatMap((文本) => 检查(文本, 说明).技能) : []
+  /** 腰坠，加上常用、但主宏里没写的技能 */
+  const 默认手打 = (说明?.技能 ?? []).filter(
+    (技能) => 技能 === '特效腰坠' || (常用技能.includes(技能) && !主宏技能.includes(技能)),
+  )
+  const 手打 = 我的宏.手打?.filter((技能) => 说明?.技能.includes(技能)) ?? 默认手打
   const 有错 = !!说明 && 全部文本.some((文本) => 检查(文本, 说明).错误)
 
   const 打 = async () => {
@@ -148,12 +161,18 @@ export default function 我的宏({
     设置错误('')
     设置结果(undefined)
     try {
+      const 打宏参数 = {
+        ...请求,
+        候选: 基础宏候选(基础, 分体态 ? 说明.翻页体态 : undefined),
+        秒: 我的宏.秒,
+      }
       设置结果(
-        await 开始打宏({
-          ...请求,
-          候选: 基础宏候选(基础, 分体态 ? 说明.翻页体态 : undefined),
-          秒: 我的宏.秒,
-        }),
+        手打.length
+          ? await 多线程打宏(
+              { ...打宏参数, 找手打: { 技能: 手打, 预算毫秒: 找时机秒 * 1000 } },
+              取线程数(设置.线程数),
+            )
+          : await 开始打宏(打宏参数),
       )
     } catch (异常) {
       设置错误(异常 instanceof Error ? 异常.message : '生成循环失败')
@@ -241,6 +260,33 @@ export default function 我的宏({
         </div>
       )}
       <div className={styles.分工行}>
+        <Tooltip title='你的宏原样不动，自动找这些技能插在什么时候 DPS 最高。没有好处的不会按。清空就只按宏'>
+          <span>自己手打</span>
+        </Tooltip>
+        <Select
+          mode='multiple'
+          size='small'
+          allowClear
+          className={styles.选择}
+          placeholder='不选就只按宏'
+          aria-label='我的宏手打技能'
+          disabled={disabled || 在打 || !说明}
+          options={(说明?.技能 ?? []).map((技能) => ({ value: 技能, label: 技能 }))}
+          value={手打}
+          onChange={(值) => 改({ 手打: 值 })}
+        />
+        {我的宏.手打 && (
+          <Button
+            size='small'
+            type='link'
+            disabled={disabled || 在打}
+            onClick={() => 改({ 手打: undefined })}
+          >
+            恢复默认
+          </Button>
+        )}
+      </div>
+      <div className={styles.分工行}>
         <Button size='small' loading={在打} disabled={!基础 || !说明 || 有错} onClick={打}>
           用我的宏生成循环
         </Button>
@@ -265,6 +311,9 @@ export default function 我的宏({
           </Checkbox>
         </Tooltip>
       </div>
+      {在打 && 手打.length > 0 && (
+        <span className={styles.说明}>正在试手打的时机，约 {找时机秒} 秒</span>
+      )}
       {错误 && <Alert type='error' showIcon message={错误} />}
       {结果 && (
         <Alert
@@ -294,7 +343,45 @@ export default function 我的宏({
                 按模拟器里的奇穴打：{奇穴.join('、')}
                 。导入循环会换成那条循环的奇穴，要改请点「奇穴」。
               </div>
-              <div>腰坠这类宏里没有的技能不会自动加，要的话放进去后自己补。</div>
+              {结果.手打 && (
+                <>
+                  <div>
+                    只按宏 {结果.手打.只按宏秒伤} DPS，加上手打{' '}
+                    {(结果.秒伤 / 结果.手打.只按宏秒伤 - 1 >= 0 ? '+' : '') +
+                      ((结果.秒伤 / 结果.手打.只按宏秒伤 - 1) * 100).toFixed(2)}
+                    %。下面是每次手打的时间：
+                  </div>
+                  {结果.手打.用法
+                    .filter((项) => 项.用法.length)
+                    .map((项) => (
+                      <div key={项.技能}>
+                        {项.技能} {项.用法.length} 次
+                        <用法列表 用法={项.用法} />
+                      </div>
+                    ))}
+                  {结果.手打.规律.length > 0 && (
+                    <div>
+                      不想看时间的话，照这个规律按有 {结果.手打.规律秒伤} DPS（条件写法和宏一样）：
+                      <pre className={styles.文本}>
+                        {结果.手打.规律
+                          .map((项) => `${项.条件 || '能放就放'} → ${项.技能}`)
+                          .join('\n')}
+                      </pre>
+                    </div>
+                  )}
+                  {结果.手打.用法.some((项) => !项.用法.length) && (
+                    <div>
+                      按了也不会更高，所以没按：
+                      {结果.手打.用法
+                        .filter((项) => !项.用法.length)
+                        .map((项) => 项.技能)
+                        .join('、')}
+                      {结果.手打.用法.some((项) => 项.技能 === '特效腰坠' && !项.用法.length) &&
+                        '（特效腰坠要先在配装里换上才有伤害）'}
+                    </div>
+                  )}
+                </>
+              )}
             </>
           }
           action={

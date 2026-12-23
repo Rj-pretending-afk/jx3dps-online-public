@@ -12,6 +12,8 @@ export interface 我的宏设置 {
   体态: Record<string, string>
   /** 生成多少秒的循环 */
   秒: number
+  /** 自己手打的技能，自动找最好的时机；没选过就用默认的 */
+  手打?: string[]
 }
 
 export interface 出宏设置 {

@@ -15,3 +15,11 @@ export const 开始打宏 = (请求: 打宏请求) =>
     }
     线程.postMessage(请求)
   })
+
+/** 找手打时机：每个线程从不同的地方开始找，取最好的 */
+export const 多线程打宏 = async (请求: 打宏请求, 线程数: number) => {
+  const 结果 = await Promise.all(
+    Array.from({ length: 线程数 }, (_, i) => 开始打宏({ ...请求, 种子: 7 + i })),
+  )
+  return 结果.reduce((最好, 项) => (项.秒伤 > 最好.秒伤 ? 项 : 最好))
+}

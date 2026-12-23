@@ -118,7 +118,7 @@ const 时刻 = (秒: number) => {
   return `${Math.floor(整 / 60)}:${String(整 % 60).padStart(2, '0')}`
 }
 
-function 用法列表({ 用法 }: { 用法: 插入说明[] }) {
+export function 用法列表({ 用法 }: { 用法: 插入说明[] }) {
   return (
     <div className={styles.次序}>
       {用法.map((项, i) => (
@@ -171,6 +171,16 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
   }, [设置存储, 设置])
 
   const 技能列 = useMemo(() => 循环技能名(生成实际技能序列(cycle ?? [])), [cycle])
+  /** 自带的循环和当前循环里用到的技能 */
+  const 常用技能 = useMemo(
+    () => [
+      ...new Set([
+        ...(心法.计算循环 ?? []).flatMap((项) => 循环技能名(项.技能序列 ?? [])),
+        ...技能列,
+      ]),
+    ],
+    [心法, 技能列],
+  )
   const 辅助宏 = 取有效辅助宏(设置, 技能列)
   const 手打技能 = 设置.手打技能.filter((技能) => 技能列.includes(技能))
   const 基础宏 = 设置.从我的宏改 ? 取基础宏(设置.我的宏) : undefined
@@ -697,6 +707,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
             更改={更改}
             请求={打宏参数}
             有循环={cycle?.length > 0}
+            常用技能={常用技能}
             disabled={运行中}
             放进模拟器={放进模拟器}
           />
