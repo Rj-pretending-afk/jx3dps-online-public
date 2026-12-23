@@ -2,6 +2,8 @@ import type { RootState } from '@/store'
 import type { 选中秘籍信息 } from '@/@types/秘籍'
 
 export type 方案类型 = '一键' | '二键' | '伪一键' | '多段'
+/** 起手宏和循环宏之外，最多再加几个 */
+export const 可加宏数: Record<方案类型, number> = { 一键: 0, 伪一键: 0, 二键: 1, 多段: 3 }
 
 export interface 方案页 {
   体态?: number
@@ -81,6 +83,8 @@ export interface 方案请求 {
   宏间调息: boolean
   /** 也用没和游戏核对过名字的 Buff 写条件；默认不用，免得宏在游戏里不生效 */
   用未核对增益?: boolean
+  /** 不写进宏条件、也不用来换宏的 Buff，「自身:名称」或「目标:名称」 */
+  不用增益?: string[]
   /** 以它为底来改 */
   基础宏?: 基础宏
   /** 不写进宏、由玩家自己按的技能 */
@@ -154,12 +158,14 @@ export interface 方案存档 {
 
 export interface 方案结果 {
   /** 玩家的基础宏原样打出来的成绩 */
-  基础?: { 秒伤: number; 去掉: string[] }
+  基础?: { 秒伤: number; 去掉: string[]; 去条件?: string[] }
   存档?: 方案存档
   手打: 手打结果[]
   辅助: 辅助宏结果[]
   建议: 手打建议[]
   类型: 方案类型
+  /** 单独算的没有更高，直接用了这种宏的结果 */
+  来自?: 方案类型
   成立: boolean
   /** 不成立时的原因 */
   原因?: string

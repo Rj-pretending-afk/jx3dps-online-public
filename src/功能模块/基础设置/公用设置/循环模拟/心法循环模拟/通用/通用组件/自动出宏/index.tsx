@@ -31,6 +31,7 @@ import { 开始出宏, 停止出宏, 时长文字, 取记录存储, 订阅出宏
 import { 创建设置存储, 补全设置, 规则版本 } from './存储'
 import type { 出宏档案, 出宏设置 } from './存储'
 import 分工设置, { 取有效辅助宏 } from './分工设置'
+import Buff清单 from './Buff清单'
 import 我的宏, { 取基础宏 } from './我的宏'
 import { 开始打宏 } from './打宏任务'
 import { 结果候选 } from '../../宏解释/方案/候选'
@@ -221,7 +222,17 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
   const 辅助宏 = 取有效辅助宏(设置, 技能列)
   const 手打技能 = 设置.手打技能.filter((技能) => 技能列.includes(技能))
   const 基础宏 = 设置.从我的宏改 ? 取基础宏(设置.我的宏) : undefined
-  const 设置键 = JSON.stringify([规则版本, 手打技能, 辅助宏, 宏间调息, 用未核对增益, 基础宏])
+  const 不用增益 = [...设置.不用增益].sort()
+  const 设置键 = JSON.stringify([
+    规则版本,
+    手打技能,
+    辅助宏,
+    宏间调息,
+    用未核对增益,
+    基础宏,
+    // 没排除时和以前的记录同一个键，能接着算
+    ...(不用增益.length ? [不用增益] : []),
+  ])
   const [在放, 设置在放] = useState(false)
 
   /** 用自己的宏生成循环，不需要现成的循环 */
@@ -274,6 +285,10 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
     上下文.秘籍信息,
     上下文.增益启用,
   ])
+  const 列增益参数 = useMemo(
+    () => 请求 && { ...请求, 状态: { data: 数据 }, 宏间调息: false },
+    [请求, 数据],
+  )
   const 当前键 = useMemo(
     () =>
       请求
@@ -308,6 +323,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
         状态: { data: 数据 },
         宏间调息,
         用未核对增益,
+        不用增益,
         手打技能,
         辅助宏,
         基础宏,
@@ -495,17 +511,26 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
         </div>
         {结果.基础 && (
           <span className={styles.说明}>
-            你的宏原样打是 {结果.基础.秒伤} DPS，改完
+            你的宏{结果.基础.去条件?.length ? '去掉排除的 Buff 条件后' : '原样'}打是{' '}
+            {结果.基础.秒伤} DPS，改完
             {结果.秒伤 >= 结果.基础.秒伤 ? '提高' : '降低'}{' '}
             {((Math.abs(结果.秒伤 - 结果.基础.秒伤) / 结果.基础.秒伤) * 100).toFixed(1)}%
             {结果.基础.去掉.length > 0 &&
               `。${结果.基础.去掉.join('、')} 不用自己放（当前循环里没有，或已设成自动），从宏里去掉了`}
+            {!!结果.基础.去条件?.length && `。去掉的条件：${结果.基础.去条件.join('、')}`}
           </span>
         )}
         {白加键 && (
           <Alert type='info' showIcon message='多加的键没有带来提升，这次直接用 1 键宏就好。' />
         )}
-        {没加键 && (
+        {结果.来自 && (
+          <Alert
+            type='info'
+            showIcon
+            message={`单独算的没有${类型表.find((项) => 项.类型 === 结果.来自)?.名称}高，这里直接用它；接着算会在它上面往上改。`}
+          />
+        )}
+        {没加键 && !结果.来自 && (
           <Alert
             type='info'
             showIcon
@@ -769,6 +794,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
             放进模拟器={放进模拟器}
           />
         )}
+        <Buff清单 设置={设置} 更改={更改} 请求={列增益参数} open={open} disabled={运行中} />
         <分工设置 设置={设置} 更改={更改} 技能列={技能列} disabled={运行中} />
         <Space>
           {运行中 ? (

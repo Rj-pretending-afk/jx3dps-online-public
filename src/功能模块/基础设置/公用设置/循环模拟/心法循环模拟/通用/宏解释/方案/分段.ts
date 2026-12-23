@@ -148,22 +148,32 @@ export const 规划换宏 = (
 
   const 见过 = new Set<string>()
   const 同名 = new Map<string, number>()
-  return 块列
-    .filter((项) => 已有.every((另) => 另.名称 !== 项.名称))
-    .flatMap((项) => {
-      const 全 = [...已有, 项]
-      const 计划 = 能评(全)
-      return 计划 ? [{ ...计划, 块列: 全 }] : []
-    })
-    .sort((左, 右) => 左.乱 - 右.乱)
-    .filter(({ 键, 名称 }) => {
-      // 效果一样的只留一个，同一个技能的最多留两种
-      const 标识 = 键.join()
-      const 名 = 名称[名称.length - 1]
-      if (见过.has(标识) || (同名.get(名) ?? 0) >= 2) return false
-      见过.add(标识)
-      同名.set(名, (同名.get(名) ?? 0) + 1)
-      return true
-    })
-    .slice(0, 12)
+  return (
+    块列
+      .filter((项) => 已有.every((另) => 另.名称 !== 项.名称))
+      .flatMap((项) => {
+        const 全 = [...已有, 项]
+        const 计划 = 能评(全)
+        return 计划 ? [{ ...计划, 块列: 全 }] : []
+      })
+      .sort((左, 右) => 左.乱 - 右.乱)
+      .filter(({ 键, 名称 }) => {
+        // 效果一样的只留一个，同一个技能的最多留两种
+        const 标识 = 键.join()
+        const 名 = 名称[名称.length - 1]
+        if (见过.has(标识) || (同名.get(名) ?? 0) >= 2) return false
+        见过.add(标识)
+        同名.set(名, (同名.get(名) ?? 0) + 1)
+        return true
+      })
+      .map((项, 序, 全) => {
+        const 名 = 项.名称[项.名称.length - 1]
+        const 第二种 = 全.slice(0, 序).some((另) => 另.名称[另.名称.length - 1] === 名)
+        return { 项, 级: 第二种 ? 2 : 名.startsWith('爆发宏') ? 0 : 1 }
+      })
+      // 每个长 CD 技能都先试一种拆法，再试 Buff，最后才是同一个技能的第二种
+      .sort((左, 右) => 左.级 - 右.级)
+      .slice(0, 16)
+      .map(({ 项 }) => 项)
+  )
 }

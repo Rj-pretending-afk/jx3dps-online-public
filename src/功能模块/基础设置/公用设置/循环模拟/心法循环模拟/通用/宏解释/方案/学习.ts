@@ -3,7 +3,7 @@ import { 创建名称导出 } from '../核心/名称'
 import { 判定条件 } from '../核心/判定'
 import { 解析宏, 解析条件 } from '../核心/解析'
 import type { 决策样本, 目标循环 } from './引擎'
-import { 增益条件可信 } from './增益时长'
+import { 取增益, 增益已核对, 增益能写 } from './可用增益'
 import { 宏字数上限 } from './类型'
 
 /** 宏的一行：技能 + 最多三个条件（& 和 | 同级、右结合，与游戏一致） */
@@ -46,6 +46,8 @@ export const 创建学习器 = (
   目标: 目标循环,
   随机: () => number,
   用未核对增益 = false,
+  /** 玩家不要写进宏的 Buff */
+  不用增益: string[] = [],
 ) => {
   const { 样本, 说明 } = 目标
   const 技能表 = [...new Set([...目标.技能, ...目标.辅助技能])]
@@ -67,15 +69,9 @@ export const 创建学习器 = (
 
   // 候选条件：去掉恒真恒假，以及在所有样本上效果相同的，只留最短写法
   const 不用 = /^(last_skill|cd:)|:\d+(?:[<>=~]|$)/
-  /** Buff 条件按名称判断，名称得和游戏里的一样；带下划线的是计算器自己起的 */
-  const 名称可用 = (文本: string) => {
-    const 增益 = 文本.match(/^(t?)(?:no)?buff(?:time)?:([^<>=~]+)/)
-    if (!增益) return true
-    if (增益[2].includes('_')) return false
-    if (!增益条件可信(心法, 增益[2], 文本.includes('bufftime:'))) return false
-    const 已核对 = 增益[1] ? 说明.映射.目标增益 : 说明.映射.自身增益
-    return 用未核对增益 || Object.prototype.hasOwnProperty.call(已核对, 增益[2])
-  }
+  const 被排除 = (文本: string) => 不用增益.includes(取增益(文本)?.键 ?? '')
+  const 名称可用 = (文本: string) =>
+    !被排除(文本) && 增益能写(心法, 文本) && (用未核对增益 || 增益已核对(说明, 文本))
   const 目录 = 创建条件目录(
     说明,
     样本 as never,
@@ -438,12 +434,13 @@ export const 创建学习器 = (
     return 规整(宏)
   }
 
-  /** 读玩家自己写的宏：条件不在目录里的也收下，循环里没有的技能去掉 */
+  /** 读玩家自己写的宏：条件不在目录里的也收下，循环里没有的技能、排除了的 Buff 条件去掉 */
   const 读玩家宏 = (文本: string) => {
     const { 页 } = 解析宏(文本, 说明)
     if (页.length > 1) throw new Error('一个框里只放一个宏，不要写 #page')
     const 行列 = 文本.split(/\r\n|\n|\r/)
     const 去掉: string[] = []
+    const 去条件: string[] = []
     const 宏: 宏 = []
     for (const 语句 of 页[0].语句) {
       if (语句.命令 === 'mcast') throw new Error('这里不支持 /mcast，请直接写技能')
@@ -458,20 +455,24 @@ export const 创建学习器 = (
         内容.match(/^(.*\S)\s+\S+$/)?.[1] ??
         ''
       ).replace(/\s+/g, '')
-      const 原子 = 条件
-        .split(/[&|]/)
-        .filter(Boolean)
-        .map((文本) => {
-          const 已有 = 原子表.findIndex((项) => 项.文本 === 文本)
-          if (已有 >= 0) return 已有
-          const 解析 = 解析条件(文本, 说明)
-          return 原子表.push({ 文本, 位: 转位((项) => 判定条件(解析, 项.状态)) }) - 1
-        })
-      宏.push(建行(技能, 原子, (条件.match(/[&|]/g) ?? []) as ('&' | '|')[]))
+      const 条件列 = 条件.split(/[&|]/).filter(Boolean)
+      const 原子 = 条件列.map((文本) => {
+        const 已有 = 原子表.findIndex((项) => 项.文本 === 文本)
+        if (已有 >= 0) return 已有
+        const 解析 = 解析条件(文本, 说明)
+        return 原子表.push({ 文本, 位: 转位((项) => 判定条件(解析, 项.状态)) }) - 1
+      })
+      let 新行 = 建行(技能, 原子, (条件.match(/[&|]/g) ?? []) as ('&' | '|')[])
+      for (let 第 = 条件列.length - 1; 第 >= 0; 第--) {
+        if (!被排除(条件列[第])) continue
+        去条件.push(条件列[第])
+        新行 = 减条件(新行, 第)
+      }
+      宏.push(新行)
     }
     if (!宏.length) throw new Error('宏里的技能当前循环都没有用到')
     if (总字数(宏) > 宏字数上限) throw new Error(`超过 ${宏字数上限} 字`)
-    return { 宏: 规整(宏), 去掉: [...new Set(去掉)] }
+    return { 宏: 规整(宏), 去掉: [...new Set(去掉)], 去条件 }
   }
 
   return {
