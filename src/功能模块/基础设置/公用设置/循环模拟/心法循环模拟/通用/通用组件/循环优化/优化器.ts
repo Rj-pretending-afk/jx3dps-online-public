@@ -1,5 +1,6 @@
 import type { 单次模拟结果 } from '../批量合并循环/单次模拟'
 import { 创建随机, 生成邻居 } from './搜索'
+import { 技能名 } from './推迟检测'
 import type { 邻域配置 } from './搜索'
 import type { 候选, 优化线程回复, 优化线程请求, 优化结果, 优化进度 } from './类型'
 
@@ -11,8 +12,10 @@ export interface 循环优化选项 {
   词表: string[]
   初始序列: number[]
   邻域: 邻域配置
-  /** 不推迟的技能名：候选循环里这些技能被推迟的次数不能比原循环多 */
+  /** 不推迟的技能名：候选循环里这些技能晚放超限的次数不能比原循环多 */
   不推迟?: string[]
+  /** 技能 → 最多晚放几秒 */
+  不推迟上限?: Record<string, number>
   /** 主线程上把模拟结果算成秒伤（与面板同一口径） */
   评分: (结果: 单次模拟结果) => number
   预算毫秒: number
@@ -58,6 +61,7 @@ const 启动线程池 = async (选项: 循环优化选项) => {
             基础参数: 选项.基础参数,
             词表: 选项.词表,
             不推迟: 选项.不推迟,
+            不推迟上限: 选项.不推迟上限,
             可编辑: [...选项.邻域.可编辑],
           }
           线.postMessage(请求)
@@ -147,6 +151,20 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
     有效++
 
     const 最短战斗时间 = 选项.最多缩短秒 === undefined ? 0 : 基准.战斗时间 - 选项.最多缩短秒
+    // 不推迟技能不能靠删掉 / 换掉来「少推迟」：每种的次数不能比当前循环少
+    const 不推迟集 = new Set(检查推迟 ? 选项.不推迟 : [])
+    const 词名 = 选项.词表.map(技能名)
+    const 数不推迟 = (序列: number[]) => {
+      const 数: Record<string, number> = {}
+      for (const 词 of 序列) if (不推迟集.has(词名[词])) 数[词名[词]] = (数[词名[词]] || 0) + 1
+      return 数
+    }
+    const 基准不推迟数 = 数不推迟(选项.初始序列)
+    const 保留不推迟 = (序列: number[]) => {
+      if (!不推迟集.size) return true
+      const 数 = 数不推迟(序列)
+      return Object.entries(基准不推迟数).every(([名, 次]) => (数[名] || 0) >= 次)
+    }
     const 已见 = new Set<string>([基准.键])
     let 束: 候选[] = [基准]
     let 最佳 = 基准
@@ -191,6 +209,7 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
         const 键 = 序列键(子)
         if (已见.has(键)) continue
         已见.add(键)
+        if (!保留不推迟(子)) continue
         return 子
       }
       return undefined

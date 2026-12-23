@@ -21,8 +21,8 @@ import { 生成实际技能序列 } from '../../通用函数'
 import type { 循环基础技能数据类型 } from '../../通用框架/类型定义/技能'
 import { 更好 } from './优化器'
 import { 开始优化, 停止优化, 后台编号, 订阅优化, 读取优化 } from './优化任务'
-import { use不推迟技能 } from '../不推迟技能/存储'
-import { 推迟容差秒 } from './推迟检测'
+import { use不推迟技能, use不推迟上限, 最大延迟上限秒 } from '../不推迟技能/存储'
+import { 默认最大延迟秒 } from './推迟检测'
 import type { 推迟记录 } from './推迟检测'
 import { 计算差异 } from './搜索'
 import type { 差异项 } from './搜索'
@@ -92,6 +92,7 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
   const [允许改动, 设置允许改动] = useState<改动类型[]>(全部改动)
   const [保持时长, 设置保持时长] = useState(true)
   const { 列表: 不推迟全部, 切换: 切换不推迟 } = use不推迟技能(心法.名称)
+  const { 取: 取最大延迟, 设: 设最大延迟 } = use不推迟上限(心法.名称)
   const [遵守不推迟, 设置遵守不推迟] = useState(true)
   // 词表：循环里出现过的每种「技能 + 额外信息」，序列用它的下标表示
   const { 词表, 词条目, 初始序列 } = useMemo(() => {
@@ -154,6 +155,9 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
           最远移动: 6,
         },
         不推迟: 遵守不推迟 ? 生效不推迟 : undefined,
+        不推迟上限: 遵守不推迟
+          ? Object.fromEntries(生效不推迟.map((名) => [名, 取最大延迟(名)]))
+          : undefined,
         线程数,
         最多缩短秒: 保持时长 ? 1 : undefined,
       },
@@ -270,7 +274,7 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
           </div>
           <div className={styles.设置项}>
             <Tooltip
-              title={`在模拟器头部点「不推迟」再点下方技能按钮来标记。勾选后，优化不会为了秒伤把这些技能往后压：它们已经能放时先放了别的技能（晚了超过 ${推迟容差秒} 秒）算一次推迟，优化结果的推迟次数不能比当前循环多。充能技能有一层就算能放。检查要多做模拟，搜索会慢一些。`}
+              title={`在模拟器头部点「不推迟」再点下方技能按钮来标记。每个技能后面的秒数是它最多能晚放多久（默认 ${默认最大延迟秒} 秒）：技能已经能放、却先放了别的，晚放超过这个秒数就算一次超限。勾选后，优化结果的超限次数不会比当前循环多；当前循环本来就超限的地方会在结果里列出来。充能技能有一层就算能放。检查要多做模拟，搜索会慢一些。`}
             >
               <Checkbox
                 checked={遵守不推迟}
@@ -282,20 +286,35 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
             </Tooltip>
             {生效不推迟.length ? (
               生效不推迟.map((名) => (
-                <Tooltip key={名} title='点击取消不推迟'>
-                  <span
-                    className={styles.不推迟标签}
-                    role='button'
-                    tabIndex={0}
-                    onClick={() => !运行中 && 切换不推迟(名)}
-                    onKeyDown={(e) => e.key === 'Enter' && !运行中 && 切换不推迟(名)}
-                  >
-                    {技能图标(名) ? (
-                      <img className={styles.图标} src={技能图标(名)} alt='' />
-                    ) : null}
-                    {名} ×
-                  </span>
-                </Tooltip>
+                <span key={名} className={styles.不推迟标签}>
+                  {技能图标(名) ? <img className={styles.图标} src={技能图标(名)} alt='' /> : null}
+                  {名}
+                  <Tooltip title='最多晚放几秒（技能能放之后）'>
+                    <InputNumber
+                      className={styles.延迟输入}
+                      size='small'
+                      min={0}
+                      max={最大延迟上限秒}
+                      step={0.25}
+                      precision={2}
+                      value={取最大延迟(名)}
+                      disabled={运行中}
+                      onChange={(值) => 设最大延迟(名, typeof 值 === 'number' ? 值 : null)}
+                    />
+                  </Tooltip>
+                  秒
+                  <Tooltip title='取消不推迟'>
+                    <span
+                      className={styles.取消}
+                      role='button'
+                      tabIndex={0}
+                      onClick={() => !运行中 && 切换不推迟(名)}
+                      onKeyDown={(e) => e.key === 'Enter' && !运行中 && 切换不推迟(名)}
+                    >
+                      ×
+                    </span>
+                  </Tooltip>
+                </span>
               ))
             ) : (
               <span className={styles.说明}>
@@ -377,7 +396,7 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
               />
               {检查了推迟 ? (
                 <Statistic
-                  title='不推迟技能被推迟'
+                  title='不推迟技能晚放超限'
                   value={`${结果.基准.推迟次数} → ${结果.最佳.推迟次数} 次`}
                   valueStyle={结果.最佳.推迟次数 > 0 ? { color: '#d46b08' } : { color: '#389e0d' }}
                 />
@@ -396,8 +415,8 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
               <推迟明细
                 标题={
                   有提升
-                    ? '优化结果里被推迟的地方（当前循环本来就有，优化没有增加）'
-                    : '当前循环里被推迟的地方'
+                    ? '优化结果里仍然超限的地方（当前循环本来就有，优化没有增加；可以手动拖到前面）'
+                    : '当前循环里超限的地方（可以手动拖到前面）'
                 }
                 记录={结果.最佳.推迟记录}
               />
@@ -458,7 +477,8 @@ function 推迟明细({ 标题, 记录 }: { 标题: string; 记录: 推迟记录
       <ul className={styles.推迟列表}>
         {记录.slice(0, 8).map((项, i) => (
           <li key={i}>
-            第 {项.位置} 个 {项.技能}：能提前 {项.提前秒.toFixed(2)} 秒，被 {项.让位技能} 占了
+            第 {项.位置} 个 {项.技能}：晚放了 {项.提前秒.toFixed(2)} 秒（最多{' '}
+            {项.允许秒 ?? 默认最大延迟秒} 秒），那时放的是 {项.让位技能}
           </li>
         ))}
         {记录.length > 8 ? <li>……共 {记录.length} 处</li> : null}

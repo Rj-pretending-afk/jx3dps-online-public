@@ -6,6 +6,7 @@ let 模拟: ReturnType<typeof 准备心法模拟> extends Promise<infer T> ? T :
 let 基础参数: Record<string, any> = {}
 let 词表: string[] = []
 let 不推迟 = new Set<string>()
+let 不推迟上限: Record<string, number> = {}
 let 可编辑词 = new Set<number>()
 
 const 回复 = (消息: 优化线程回复) => self.postMessage(消息)
@@ -17,6 +18,7 @@ self.onmessage = async ({ data }: MessageEvent<优化线程请求>) => {
       基础参数 = data.基础参数
       词表 = data.词表
       不推迟 = new Set(data.不推迟 || [])
+      不推迟上限 = data.不推迟上限 || {}
       可编辑词 = new Set(data.可编辑 || [])
       回复({ 类型: '就绪' })
     } catch (错误) {
@@ -36,6 +38,7 @@ self.onmessage = async ({ data }: MessageEvent<优化线程请求>) => {
         序列文本,
         主结果: 结果,
         不推迟,
+        最大延迟: 不推迟上限,
         可编辑: (位置) => 可编辑词.has(data.序列[位置]),
         上限: data.推迟上限,
       })
