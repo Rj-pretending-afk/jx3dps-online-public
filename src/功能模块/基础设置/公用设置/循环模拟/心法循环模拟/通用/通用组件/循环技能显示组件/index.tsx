@@ -14,6 +14,8 @@ import styles from './index.module.less'
 import CycleSimulatorContext from '../../../../context'
 import { use联动悬停 } from '../战斗曲线弹窗/use联动悬停'
 import { 技能伤害映射Context, 格式化伤害 } from '../循环技能容器组件/技能伤害'
+import { 可选位置, 技能位置列表, 技能位置简称, 技能位置说明 } from '../../通用函数/技能位置'
+import type { 技能位置 } from '../../通用函数/技能位置'
 
 interface CycleSkillItemProps {
   技能: 显示循环技能类型
@@ -83,7 +85,26 @@ function CycleSkillItem(props: CycleSkillItemProps) {
 
   const [多段作用次数弹窗, 修改多段作用次数弹窗] = useState(false)
 
-  const { 截图模式 } = useContext(CycleSimulatorContext)
+  const { 截图模式, cycle, setCycle } = useContext(CycleSimulatorContext)
+  const 能选位置 = 可选位置(技能 as any)
+  const 当前位置 = (技能?.额外信息 as { 位置?: 技能位置 } | undefined)?.位置
+  const 设置位置 = (位置?: 技能位置) => {
+    if (!cycle || !setCycle) return
+    setCycle(
+      cycle.map((项, i) => {
+        if (i !== 技能索引) return 项
+        const 额外信息 = { ...项?.额外信息 }
+        if (位置) {
+          额外信息.位置 = 位置
+          // 位置和手动延迟二选一，免得叠在一起
+          delete 额外信息.延迟
+        } else delete 额外信息.位置
+        const 新项 = { ...项, 额外信息 }
+        if (!Object.keys(额外信息).length) delete 新项.额外信息
+        return 新项
+      }),
+    )
+  }
   const 技能伤害映射 = useContext(技能伤害映射Context)
   const 本次伤害 = 技能伤害映射?.get(技能索引)
   const { 进入联动, 清除联动 } = use联动悬停(技能释放时间)
@@ -213,12 +234,32 @@ function CycleSkillItem(props: CycleSkillItemProps) {
           </span>
         ),
       },
+      {
+        key: 'GCD内位置',
+        disabled: !能选位置,
+        label: (
+          <span>
+            GCD 内<span className={styles.tipAfter}>位置</span>
+            {当前位置 ? `（${当前位置}）` : ''}
+          </span>
+        ),
+        children: [
+          { key: '位置:默认', label: `默认（和左边同一帧）${!当前位置 ? ' ✓' : ''}` },
+          ...技能位置列表.map((位置) => ({
+            key: `位置:${位置}`,
+            label: `${技能位置说明[位置]}${当前位置 === 位置 ? ' ✓' : ''}`,
+          })),
+        ],
+      },
     ]
     return list.filter((item) => !item?.disabled)
-  }, [])
+  }, [能选位置, 当前位置])
 
   const beforeOnClick = (e) => {
-    if (e.key === '修改作用次数') {
+    if (typeof e.key === 'string' && e.key.startsWith('位置:')) {
+      const 位置 = e.key.slice(3)
+      设置位置(位置 === '默认' ? undefined : (位置 as 技能位置))
+    } else if (e.key === '修改作用次数') {
       修改多段作用次数弹窗(true)
     } else {
       点击下拉菜单(e)
@@ -333,6 +374,11 @@ function CycleSkillItem(props: CycleSkillItemProps) {
               <团队覆盖高亮 技能={技能} 前一个技能={前一个技能} />
               {底部标识展示}
               {背景容器展示}
+              {当前位置 && 技能位置简称[当前位置] ? (
+                <span className={styles.位置标记} title={技能位置说明[当前位置]}>
+                  {技能位置简称[当前位置]}
+                </span>
+              ) : null}
               {显示延迟 ? (
                 <span className={styles.delayTag}>{显示延迟 === 'GCD' ? 'G' : 显示延迟}</span>
               ) : null}

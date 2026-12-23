@@ -2,13 +2,14 @@
  * 定义模拟循环类
  */
 
+import { 应用技能位置 } from '../../通用/通用函数/技能位置'
 import 循环主类 from './main'
 import type { SimulatorCycleProps } from './main'
 import { 执行宏标记循环 } from '../../通用/宏解释/通用/宏循环回放'
 
 const 模拟循环 = (props: SimulatorCycleProps) => {
   const 模拟实例 = new 循环主类(props)
-  执行宏标记循环(模拟实例)
+  执行宏标记循环(应用技能位置(模拟实例))
 
   模拟实例.日志排序()
 

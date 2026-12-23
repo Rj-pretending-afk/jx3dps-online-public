@@ -2,6 +2,7 @@
  * 定义模拟循环类
  */
 
+import { 应用技能位置 } from '../../通用/通用函数/技能位置'
 import { 团队增益轴类型 } from '@/@types/团队增益'
 import { 副本事件实例类型 } from '@/@types/副本事件'
 import { 角色状态信息类型 } from '../simulator/type'
@@ -26,7 +27,7 @@ interface SimulatorCycleProps {
 
 const 模拟循环 = (props: SimulatorCycleProps) => {
   const 模拟实例 = new 循环主类(props)
-  模拟实例.模拟()
+  应用技能位置(模拟实例).模拟()
 
   模拟实例.日志排序()
 
