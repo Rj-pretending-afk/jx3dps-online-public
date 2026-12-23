@@ -120,6 +120,8 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
   const [批量合并展示, 设置批量合并展示] = useState(false)
   const [优化展示, 设置优化展示] = useState(false)
   const [出宏展示, 设置出宏展示] = useState(false)
+  /** 打开过一次就一直留着，收起面板时计算和结果都不丢 */
+  const [出宏已开, 设置出宏已开] = useState(false)
   const 工具区域编号 = useId()
 
   const 批量默认循环 = 心法数据.计算循环.filter((循环) => 循环.多挡位序列配置)
@@ -399,7 +401,10 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
           <Button
             size='small'
             disabled={!模拟信息?.模拟参数 || cycle?.length < 2 || 模拟信息?.循环执行结果 === '异常'}
-            onClick={() => 设置出宏展示(true)}
+            onClick={() => {
+              设置出宏已开(true)
+              设置出宏展示(true)
+            }}
           >
             出宏
           </Button>
@@ -515,9 +520,9 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
           <循环优化 模拟信息={模拟信息} onClose={() => 设置优化展示(false)} />
         </Suspense>
       )}
-      {出宏展示 && (
+      {出宏已开 && (
         <Suspense fallback={null}>
-          <自动出宏 模拟信息={模拟信息} onClose={() => 设置出宏展示(false)} />
+          <自动出宏 open={出宏展示} 模拟信息={模拟信息} onClose={() => 设置出宏展示(false)} />
         </Suspense>
       )}
       {批量合并展示 && 批量模拟配置 && (

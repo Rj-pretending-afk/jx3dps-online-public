@@ -20,7 +20,22 @@ export interface 按键段 {
   次数: number
 }
 
+/** 和主宏配合的额外宏：代替一部分按键，或者代替循环里的一段 */
+export interface 辅助宏设置 {
+  id: string
+  名称: string
+  /** 「橙武」：橙武特效触发后到特效消失前，都只按它 */
+  方式: '技能' | '循环段' | '橙武'
+  /** 方式为「技能」：循环里的这些技能都由它放 */
+  技能: string[]
+  /** 方式为「循环段」：从第几个到第几个技能（从 1 数，含两端）；前后一模一样的段也归它 */
+  从: number
+  到: number
+}
+
 export interface 方案候选 {
+  /** 辅助宏的文本，次序与请求里的一致 */
+  辅助?: string[]
   按键: 方案按键[]
   按法: 按键段[]
 }
@@ -38,6 +53,9 @@ export interface 方案请求 {
   宏间调息: boolean
   /** 也用没和游戏核对过名字的 Buff 写条件；默认不用，免得宏在游戏里不生效 */
   用未核对增益?: boolean
+  /** 不写进宏、由玩家自己按的技能 */
+  手打技能?: string[]
+  辅助宏?: 辅助宏设置[]
   预算毫秒: number
   种子?: number
 }
@@ -52,7 +70,41 @@ export interface 按法说明 {
   技能: string[]
 }
 
+/** 什么时候按、按出了什么 */
+export interface 插入说明 {
+  /** 秒 */
+  时间: number
+  技能: string[]
+}
+
+export interface 手打结果 {
+  技能: string
+  次数: number
+  /** 循环里原本要放几次 */
+  应放: number
+  用法: 插入说明[]
+}
+
+export interface 辅助宏结果 {
+  id: string
+  名称: string
+  文本: string
+  次数: number
+  应放: number
+  用法: 插入说明[]
+}
+
+export interface 手打建议 {
+  技能: string
+  次数: number
+  /** 改成手打后大约能多多少秒伤 */
+  提升: number
+}
+
 export interface 方案结果 {
+  手打: 手打结果[]
+  辅助: 辅助宏结果[]
+  建议: 手打建议[]
   类型: 方案类型
   成立: boolean
   /** 不成立时的原因 */
