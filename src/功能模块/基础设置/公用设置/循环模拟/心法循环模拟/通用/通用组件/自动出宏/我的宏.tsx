@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import 模拟器上下文 from '@/功能模块/基础设置/公用设置/循环模拟/context'
 import { Alert, Button, Checkbox, Input, InputNumber, Segmented, Select, Tooltip } from 'antd'
 import { 解析宏 } from '../../宏解释/核心/解析'
 import { 基础宏候选 } from '../../宏解释/方案/候选'
@@ -68,6 +69,9 @@ export default function 我的宏({
   const [错误, 设置错误] = useState('')
   const [结果, 设置结果] = useState<打宏结果>()
   const [在打, 设置在打] = useState(false)
+  const { 起手Buff配置, 更新起手Buff配置 } = useContext(模拟器上下文)
+  /** 刚加了起手Buff，等模拟参数更新后自动再打一遍 */
+  const 待重打 = useRef(false)
 
   const 参数文本 = JSON.stringify(请求.参数)
   useEffect(() => {
@@ -156,6 +160,22 @@ export default function 我的宏({
     } finally {
       设置在打(false)
     }
+  }
+
+  useEffect(() => {
+    if (!待重打.current) return
+    待重打.current = false
+    打()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在模拟参数更新后重打一次
+  }, [参数文本])
+  const 缺浮空 = 心法 === '凌海诀' && !起手Buff配置?.浮游天地
+  const 浮空起手 = () => {
+    待重打.current = true
+    const 浮空: typeof 起手Buff配置 = { ...起手Buff配置 }
+    for (const 名称 of ['游仙', '浮游天地', '抟空'])
+      // 开打前 1 秒刚浮空
+      浮空[名称] ??= { 名称, 类型: '自身', 层数: 1, 获得时间: -16 }
+    更新起手Buff配置(浮空)
   }
 
   return (
@@ -254,8 +274,15 @@ export default function 我的宏({
               {结果.卡住 && <div>打到后面超过 10 秒放不出技能，循环在那里断了。</div>}
               {结果.没换主宏 && (
                 <div>
-                  起手宏一直没放出「{按到}」，所以没换到主宏。如果你开打前会先上
-                  Buff（比如凌海诀先浮游，带着游仙和抟空），请在循环模拟的「起手Buff」里加上再试。
+                  起手宏一直没放出「{按到}」，所以没换到主宏。
+                  {缺浮空
+                    ? '现在是从地面、没有浮空的状态开打的。'
+                    : '请检查这一行的条件，或者开打前的「起手Buff」。'}
+                  {缺浮空 && (
+                    <Button size='small' type='link' onClick={浮空起手}>
+                      加上浮空起手再打一遍
+                    </Button>
+                  )}
                 </div>
               )}
               <div>腰坠这类宏里没有的技能不会自动加，要的话放进去后自己补。</div>
