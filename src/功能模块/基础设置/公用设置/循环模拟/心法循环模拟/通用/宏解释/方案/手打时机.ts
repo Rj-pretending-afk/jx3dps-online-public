@@ -1,7 +1,7 @@
 import { 判定条件 } from '../核心/判定'
 import { 创建名称导出 } from '../核心/名称'
 import { 创建条件目录 } from '../生成/条件目录'
-import { 归主宏, 归自动 } from './分工'
+import { 归主宏, 归手打, 归自动 } from './分工'
 import type { 决策样本, 目标循环 } from './引擎'
 import type { 手打时机说明 } from './类型'
 
@@ -74,7 +74,7 @@ export const 分析手打 = (目标: 目标循环, 条件可用: (文本: string
     const 后 = 找固定(位置.map((i) => 动作.slice(i + 1, i + 1 + 看几个).map((项) => 项.技能)))
 
     const 该按 = 手打样本.filter((项) => 项.目标 === 技能)
-    const 不按 = 样本.filter((项) => 项.可放.includes(技能))
+    const 不按 = 样本.filter((项) => 项.可放.includes(技能) && 项.归 !== 归手打)
     const 之后 = 样本.filter((项) => 项.手打前?.includes(技能))
     const 多出 = new Map<string, number>()
     之后.forEach((后来, i) => {

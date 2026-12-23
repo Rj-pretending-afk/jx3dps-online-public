@@ -52,7 +52,7 @@ export const 创建学习器 = (
   多试增益: string[] = [],
 ) => {
   const { 样本, 说明 } = 目标
-  const 技能表 = [...new Set([...目标.技能, ...目标.辅助技能])]
+  const 技能表 = [...new Set([...目标.技能, ...目标.辅助技能, ...目标.起手技能])]
   const 名称导出 = 创建名称导出(说明)
   const 技能名 = 技能表.map(名称导出.技能)
   const 格数 = Math.ceil(样本.length / 32)
@@ -247,7 +247,9 @@ export const 创建学习器 = (
 
   const 取技能池 = (范围: number[]) => {
     const 池 = [...new Set(范围.map((i) => 答案[i]))].filter((项) => 项 >= 0)
-    return 池.length ? 池 : 技能表.map((_, i) => i)
+    if (池.length) return 池
+    // 只给起手宏的手打技能，别的宏不能放
+    return 技能表.flatMap((技能, i) => (目标.起手技能.includes(技能) ? [] : [i]))
   }
 
   /** 模拟退火 */

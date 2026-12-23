@@ -12,6 +12,7 @@ import { 取线程数 } from '@/工具函数/线程数'
 import { 开始打宏, 多线程打宏 } from './打宏任务'
 import { 用法列表 } from './index'
 import type { 我的宏设置, 出宏设置 } from './存储'
+import { 起手手打 } from './分工设置'
 import styles from './index.module.less'
 
 /** 找手打时机花多少秒 */
@@ -102,7 +103,7 @@ export default function 我的宏({
   }, [心法, 参数文本])
 
   // 宏、配装或循环改了，之前打出来的就不算数了
-  const 宏文本 = JSON.stringify([我的宏, 参数文本])
+  const 宏文本 = JSON.stringify([我的宏, 设置.起手含手打, 参数文本])
   useEffect(() => 设置结果(undefined), [宏文本])
 
   const 页名列 = 说明?.翻页体态 ? Object.keys(说明.翻页体态) : []
@@ -163,6 +164,7 @@ export default function 我的宏({
     try {
       const 打宏参数 = {
         ...请求,
+        起手含手打: 设置.起手含手打 && !!基础.起手?.trim(),
         候选: 基础宏候选(基础, 分体态 ? 说明.翻页体态 : undefined),
         秒: 我的宏.秒,
       }
@@ -286,6 +288,9 @@ export default function 我的宏({
           </Button>
         )}
       </div>
+      {手打.length > 0 && !!我的宏.起手.trim() && (
+        <起手手打 设置={设置} 更改={更改} disabled={disabled || 在打} />
+      )}
       <div className={styles.分工行}>
         <Button size='small' loading={在打} disabled={!基础 || !说明 || 有错} onClick={打}>
           用我的宏生成循环

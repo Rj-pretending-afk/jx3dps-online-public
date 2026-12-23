@@ -24,6 +24,31 @@ export const 取有效辅助宏 = (设置: 出宏设置, 技能列: string[]): �
   ),
 ]
 
+/** 起手宏要不要放手打的技能，和主宏分开设 */
+export function 起手手打({
+  设置,
+  更改,
+  disabled,
+}: Pick<分工设置属性, '设置' | '更改' | 'disabled'>) {
+  return (
+    <div className={styles.分工行}>
+      <Tooltip title='只管起手宏。排除：起手时这些技能也由你自己按。写进起手宏：起手时由宏放，换到主宏以后才由你手打'>
+        <span>起手宏里的手打技能</span>
+      </Tooltip>
+      <Segmented
+        size='small'
+        disabled={disabled}
+        value={设置.起手含手打 ? '写进' : '排除'}
+        options={[
+          { label: '排除，我自己按', value: '排除' },
+          { label: '写进起手宏', value: '写进' },
+        ]}
+        onChange={(值) => 更改({ 起手含手打: 值 === '写进' })}
+      />
+    </div>
+  )
+}
+
 interface 分工设置属性 {
   设置: 出宏设置
   更改: (新: Partial<出宏设置>) => void
@@ -77,6 +102,9 @@ export default function 分工设置({ 设置, 更改, 技能列, disabled }: �
           onChange={(手打技能) => 更改({ 手打技能 })}
         />
       </div>
+      {设置.手打技能.some((技能) => 技能列.includes(技能)) && (
+        <起手手打 设置={设置} 更改={更改} disabled={disabled} />
+      )}
       {设置.手打技能
         .filter((技能) => 技能列.includes(技能))
         .map((技能) => (
