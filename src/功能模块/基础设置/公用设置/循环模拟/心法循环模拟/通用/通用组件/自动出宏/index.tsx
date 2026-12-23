@@ -16,6 +16,7 @@ import {
 } from 'antd'
 import { useSelector } from 'react-redux'
 import type { RootState } from '@/store'
+import { 取线程数, 存线程数, 满核心 } from '@/工具函数/线程数'
 import { use心法数据 } from '@/心法模块/心法上下文'
 import CycleSimulatorContext from '../../../../context'
 import { 循环内容键 } from '../../../../use撤销循环'
@@ -27,7 +28,7 @@ import { 循环技能名 } from '../../宏解释/方案/分工'
 import { 宏字数上限 } from '../../宏解释/方案/类型'
 import type { 插入说明, 方案类型, 方案结果 } from '../../宏解释/方案/类型'
 import { 开始出宏, 停止出宏, 时长文字, 取记录存储, 订阅出宏, 读取出宏 } from './出宏任务'
-import { 创建设置存储 } from './存储'
+import { 创建设置存储, 补全设置 } from './存储'
 import type { 出宏档案, 出宏设置 } from './存储'
 import 分工设置, { 取有效辅助宏 } from './分工设置'
 import styles from './index.module.less'
@@ -44,6 +45,7 @@ const 类型表: { 类型: 方案类型; 名称: string; 说明: string }[] = [
 ]
 const 时间选项 = [
   { label: '1 分钟', value: 60 },
+  { label: '2 分钟', value: 120 },
   { label: '5 分钟', value: 300 },
   { label: '15 分钟', value: 900 },
   { label: '30 分钟', value: 1800 },
@@ -67,7 +69,6 @@ const 指纹 = (文本: string) => {
   }
   return (甲 >>> 0).toString(36) + (乙 >>> 0).toString(36)
 }
-const 线程数 = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1))
 const 圈号 = ['①', '②', '③', '④', '⑤', '⑥']
 
 const 复制 = async (文本: string) => {
@@ -142,7 +143,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
   const 宏存储 = useMemo(() => 创建宏存储(心法.名称), [心法.名称])
 
   const 设置存储 = useMemo(() => 创建设置存储(心法.名称), [心法.名称])
-  const [设置, 设置设置] = useState<出宏设置>(() => 设置存储.读取().设置)
+  const [设置, 设置设置] = useState<出宏设置>(() => 补全设置(设置存储.读取().设置))
   const { 类型: 选中, 预算秒, 宏间调息, 用未核对增益 } = 设置
   const 更改 = (新: Partial<出宏设置>) => 设置设置((旧) => ({ ...旧, ...新 }))
   const [看对照, 设置看对照] = useState<Partial<Record<方案类型, boolean>>>({})
@@ -238,7 +239,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
       },
       类型列: 类型表.map((项) => 项.类型).filter((类型) => 选中.includes(类型)),
       限时秒: 预算秒,
-      线程数,
+      线程数: 取线程数(设置.线程数),
     })
   }
 
@@ -553,6 +554,22 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
             className={styles.分钟}
             value={预算秒 ? 预算秒 / 60 : null}
             onChange={(值) => 值 && 更改({ 预算秒: 值 * 60 })}
+          />
+          <Tooltip
+            title={`这台电脑一共 ${满核心} 个线程，默认全用上。边算边玩游戏觉得卡的话可以调小`}
+          >
+            <span>并行线程</span>
+          </Tooltip>
+          <InputNumber
+            size='small'
+            min={1}
+            max={满核心}
+            precision={0}
+            disabled={运行中}
+            aria-label='并行线程'
+            className={styles.分钟}
+            value={取线程数(设置.线程数)}
+            onChange={(值) => 值 && 更改({ 线程数: 存线程数(值) })}
           />
           <Tooltip title='换到另一个宏时，要等 1 秒公共调息才能放技能（伪一键宏换动作条时也算）'>
             <Checkbox

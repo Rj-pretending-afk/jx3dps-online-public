@@ -135,6 +135,8 @@ export interface 方案结果 {
 
 export type 方案回复 =
   | { 类型: '进度'; 说明: string; 比例: number; 秒伤?: number; 基准秒伤?: number }
+  /** 搜完了，等着复核；分数不够的会直接被关掉 */
+  | { 类型: '待核'; 分: number; 基准秒伤: number }
   | { 类型: '完成'; 结果: 方案结果 }
   | { 类型: '失败'; 错误: string }
 

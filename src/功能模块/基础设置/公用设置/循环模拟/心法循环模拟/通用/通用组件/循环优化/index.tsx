@@ -20,7 +20,9 @@ import { 循环内容键 } from '../../../../use撤销循环'
 import { 生成实际技能序列 } from '../../通用函数'
 import type { 循环基础技能数据类型 } from '../../通用框架/类型定义/技能'
 import { 更好 } from './优化器'
-import { 开始优化, 停止优化, 后台编号, 订阅优化, 读取优化 } from './优化任务'
+import { 取线程数, 存线程数, 满核心 } from '@/工具函数/线程数'
+import { 开始优化, 停止优化, 后台编号, 订阅优化, 读取优化, 设置存储 } from './优化任务'
+import type { 优化设置 } from './优化任务'
 import { use不推迟技能, use不推迟上限, 最大延迟上限秒 } from '../不推迟技能/存储'
 import { 默认最大延迟秒 } from './推迟检测'
 import type { 推迟记录 } from './推迟检测'
@@ -44,8 +46,6 @@ const 时间选项 = [
   { label: '1 分钟', value: 60 },
   { label: '2 分钟', value: 120 },
 ]
-const 最大线程数 = Math.max(1, Math.min(16, navigator.hardwareConcurrency || 4))
-const 默认线程数 = Math.max(1, Math.min(8, 最大线程数 - 1))
 
 const 百分比 = (新: number, 旧: number) => (旧 > 0 ? ((新 - 旧) / 旧) * 100 : 0)
 
@@ -87,8 +87,18 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
     错误,
     时间预算: 上次预算,
   } = useSyncExternalStore(订阅优化, () => 读取优化(心法.名称))
-  const [时间预算, 设置时间预算] = useState(上次预算)
-  const [线程数, 设置线程数] = useState(默认线程数)
+  const [设置, 设置设置] = useState(() => 设置存储.读取())
+  // 正在算的时候显示这次用的时间
+  const 时间预算 = 运行中 ? 上次预算 : 设置.时间预算
+  const 更改 = (新: Partial<优化设置>) => {
+    const 全 = { ...设置, ...新 }
+    设置设置(全)
+    try {
+      设置存储.保存(全)
+    } catch {
+      // 存不下就只在这次打开时有效
+    }
+  }
   const [允许改动, 设置允许改动] = useState<改动类型[]>(全部改动)
   const [保持时长, 设置保持时长] = useState(true)
   const { 列表: 不推迟全部, 切换: 切换不推迟 } = use不推迟技能(心法.名称)
@@ -158,7 +168,7 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
         不推迟上限: 遵守不推迟
           ? Object.fromEntries(生效不推迟.map((名) => [名, 取最大延迟(名)]))
           : undefined,
-        线程数,
+        线程数: 取线程数(设置.线程数),
         最多缩短秒: 保持时长 ? 1 : undefined,
       },
       时间预算,
@@ -204,7 +214,7 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
     )
   }
 
-  const 时间进度 = 进度 ? Math.min(100, (进度.用时毫秒 / (时间预算 * 1000)) * 100) : 0
+  const 时间进度 = 进度 ? Math.min(100, (进度.用时毫秒 / (上次预算 * 1000)) * 100) : 0
 
   return (
     <Drawer
@@ -234,19 +244,23 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
               options={时间选项}
               value={时间预算}
               disabled={运行中}
-              onChange={(值) => 设置时间预算(Number(值))}
+              onChange={(值) => 更改({ 时间预算: Number(值) })}
             />
           </div>
           <div className={styles.设置项}>
-            <span className={styles.标签}>并行线程</span>
+            <Tooltip
+              title={`这台电脑一共 ${满核心} 个线程，默认全用上。边算边玩游戏觉得卡的话可以调小`}
+            >
+              <span className={styles.标签}>并行线程</span>
+            </Tooltip>
             <InputNumber
               size='small'
               min={1}
-              max={最大线程数}
+              max={满核心}
               precision={0}
-              value={线程数}
+              value={取线程数(设置.线程数)}
               disabled={运行中}
-              onChange={(值) => 设置线程数(Number(值) || 1)}
+              onChange={(值) => 值 && 更改({ 线程数: 存线程数(值) })}
             />
           </div>
           <div className={styles.设置项}>

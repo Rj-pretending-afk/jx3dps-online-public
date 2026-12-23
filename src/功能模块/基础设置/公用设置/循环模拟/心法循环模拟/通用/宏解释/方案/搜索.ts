@@ -39,6 +39,8 @@ const 一致数 = (左: string[], 右: string[]) => {
 export const 搜索方案 = async (
   请求: 方案请求,
   报告: (回复: Extract<方案回复, { 类型: '进度' }>) => void,
+  /** 复核很慢，搜完先报分数，值得复核才往下走 */
+  等复核?: (分: number, 基准秒伤: number) => Promise<void>,
 ): Promise<方案结果> => {
   const 引擎 = await 创建方案引擎(请求)
   报告({ 类型: '进度', 说明: '读取当前循环', 比例: 0 })
@@ -520,6 +522,8 @@ export const 搜索方案 = async (
     JSON.stringify(转候选(最好)) === JSON.stringify(转候选(旧套))
   )
     return { ...请求.起点, 试算次数 }
+
+  if (最好?.结果.技能.length) await 等复核?.(最好.分, 基准.秒伤)
 
   // ---------- 哪些技能改成手打更划算 ----------
   const 建议: 方案结果['建议'] = []

@@ -1,4 +1,5 @@
 import store from '@/store'
+import { 创建本地存储, 是对象 } from '@/工具函数/本地存储'
 import { 更新后台任务 } from '@/组件/后台计算/状态'
 import { 创建循环秒伤评分器 } from '@/计算模块/计算函数'
 import 获取当前数据, { 在指定心法数据下执行 } from '@/数据/数据工具/获取当前数据'
@@ -17,10 +18,21 @@ export interface 优化状态 {
   错误: string
 }
 
-const 空状态: 优化状态 = { 运行中: false, 时间预算: 30, 错误: '' }
+const 空状态: 优化状态 = { 运行中: false, 时间预算: 120, 错误: '' }
 const 状态表 = new Map<string, 优化状态>()
 const 控制表 = new Map<string, AbortController>()
 const 听众 = new Set<() => void>()
+
+export interface 优化设置 {
+  时间预算: number
+  /** 0 = 满核心 */
+  线程数: number
+}
+export const 设置存储 = 创建本地存储<优化设置>(
+  'jx3dps:循环优化:设置',
+  { 时间预算: 120, 线程数: 0 },
+  (值) => 是对象(值) && 值.时间预算 > 0 && 值.线程数 >= 0,
+)
 
 export const 后台编号 = (心法: string) => '优化:' + 心法
 export const 订阅优化 = (通知: () => void) => {
