@@ -1,3 +1,4 @@
+import { 取位置等待 } from '../../通用函数/技能位置'
 import 获取当前数据 from '@/数据/数据工具/获取当前数据'
 import { 初始化工作线程数据 } from '../通用/创建接口'
 import { 创建心法说明 } from '../通用/说明'
@@ -19,7 +20,7 @@ export interface 快速接口 extends 心法运行接口 {
   /** 原循环里的这个动作，此刻交给模拟器能不能放完（允许它自带的小延迟） */
   能放原动作: (编码: string) => boolean
   /** 原循环里带「延迟」的技能，还要主动等多少帧 */
-  主动等待: (编码: string) => number
+  主动等待: (编码: string, 后面?: string[]) => number
   原生技能: (名称: string) => boolean
   /** 最近一个技能的实际释放时刻（含网络等待） */
   最近释放时刻: () => number
@@ -255,20 +256,32 @@ export const 创建快速接口 =
           实际技能名称: string
           额外信息: Record<string, unknown> | null
         }
-        // 主动等待已经在外面等完了，这里不再重复
+        // 等待（含贴左 / 中间 / 贴右）都算进宏等待了，这里不再重复
         const 其余 = { ...额外信息, 宏执行: 1 } as Record<string, unknown>
         delete 其余.延迟
         delete 其余.宏等待
+        delete 其余.位置
         上个技能 = 实际技能名称
         提交(实际技能名称, 生成实际技能序列([{ 技能名称: 实际技能名称, 额外信息: 其余 }])[0], true)
         return { ...其余, 宏等待 }
       },
-      主动等待: (编码) => {
+      主动等待: (编码, 后面 = []) => {
         const { 实际技能名称, 额外信息 } = 获取实际技能数据(编码) as {
           实际技能名称: string
           额外信息: Record<string, number | 'GCD'> | null
         }
         if (typeof 额外信息?.宏等待 === 'number') return 额外信息.宏等待
+        // 选了贴左 / 中间 / 贴右的，和循环模拟里等一样久
+        if (额外信息?.位置) {
+          const 原循环 = 模拟.测试循环
+          模拟.测试循环 = [编码, ...后面]
+          try {
+            const 等待 = 取位置等待(模拟, 0)
+            if (等待 > 0) return 等待
+          } finally {
+            模拟.测试循环 = 原循环
+          }
+        }
         if (!额外信息?.延迟 && !特殊.教师等待GCD技能?.includes(实际技能名称)) return 0
         const 技能 = 技能表.get(实际技能名称) as 原技能数据
         const 实例 = 模拟.技能类实例集合[实际技能名称] as 原技能实例
