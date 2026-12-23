@@ -139,10 +139,14 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
       const 条目 = 词条目[词]
       const 基础 = 基础数据?.find((项) => 项.技能名称 === 条目?.技能名称)
       if (
-        !可选位置({
-          技能名称: 条目?.技能名称,
-          技能GCD组: 基础?.技能GCD组 ?? (条目 as any)?.技能GCD组,
-        })
+        !可选位置(
+          {
+            技能名称: 条目?.技能名称,
+            技能GCD组: 基础?.技能GCD组 ?? (条目 as any)?.技能GCD组,
+            检测GCD组: (基础 as any)?.检测GCD组 ?? (条目 as any)?.检测GCD组,
+          },
+          基础数据 as any,
+        )
       )
         continue
       const { 位置: 原位置, 延迟: _延迟, ...其他 } = (条目?.额外信息 || {}) as Record<string, any>

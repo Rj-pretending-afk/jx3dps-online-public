@@ -79,15 +79,18 @@ function CycleSkillItem(props: CycleSkillItemProps) {
 
   const 技能释放结果 = 技能?.技能释放记录结果 || {}
 
-  const 主动延迟 = 技能?.额外信息?.延迟 ?? undefined
+  // 旧的「延迟 G」不再起作用（当成贴右）；G 图标改为表示「不占公共 GCD」
+  const 主动延迟 = 技能?.额外信息?.延迟 === 'GCD' ? undefined : (技能?.额外信息?.延迟 ?? undefined)
   const 延迟帧 = 主动延迟 || (宏信息?.宏执行 === 1 ? 宏信息.宏额外等待 : undefined)
   const 显示延迟 = typeof 延迟帧 === 'number' ? Math.round(延迟帧) : 延迟帧
 
   const [多段作用次数弹窗, 修改多段作用次数弹窗] = useState(false)
 
   const { 截图模式, cycle, setCycle } = useContext(CycleSimulatorContext)
-  const 能选位置 = 可选位置(技能 as any)
-  const 当前位置 = (技能?.额外信息 as { 位置?: 技能位置 } | undefined)?.位置
+  const 能选位置 = 可选位置(技能 as any, 模拟信息?.技能基础数据 as any)
+  const 当前位置 =
+    (技能?.额外信息 as { 位置?: 技能位置 } | undefined)?.位置 ||
+    (技能?.额外信息?.延迟 === 'GCD' ? '贴右' : undefined)
   const 设置位置 = (位置?: 技能位置) => {
     if (!cycle || !setCycle) return
     setCycle(
@@ -98,7 +101,11 @@ function CycleSkillItem(props: CycleSkillItemProps) {
           额外信息.位置 = 位置
           // 位置和手动延迟二选一，免得叠在一起
           delete 额外信息.延迟
-        } else delete 额外信息.位置
+        } else {
+          delete 额外信息.位置
+          // 旧的「延迟 G」会被当成贴右，选默认时一并去掉
+          if (额外信息.延迟 === 'GCD') delete 额外信息.延迟
+        }
         const 新项 = { ...项, 额外信息 }
         if (!Object.keys(额外信息).length) delete 新项.额外信息
         return 新项
@@ -380,7 +387,11 @@ function CycleSkillItem(props: CycleSkillItemProps) {
                 </span>
               ) : null}
               {显示延迟 ? (
-                <span className={styles.delayTag}>{显示延迟 === 'GCD' ? 'G' : 显示延迟}</span>
+                <span className={styles.delayTag}>{显示延迟}</span>
+              ) : 能选位置 ? (
+                <Tooltip title='不占公共 GCD，放的时机看「GCD 内位置」（右键设置）'>
+                  <span className={styles.delayTag}>G</span>
+                </Tooltip>
               ) : null}
             </>
           )}
