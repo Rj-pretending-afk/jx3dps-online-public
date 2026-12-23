@@ -249,7 +249,7 @@ export const 创建原生宏接口 = async (
     } | null = null
     for (const 动作 of 表.动作候选?.[名称] || [名称]) {
       回滚候选()
-      if (未学习技能.has(动作)) continue
+      if (未学习技能.has(动作) || 特殊.不可手放?.(接入.模拟, 动作)) continue
       if (!引导 && 原生拒绝.get(动作)?.(接入.模拟 as 原生模拟器)) continue
       const 资格 =
         !引导 &&

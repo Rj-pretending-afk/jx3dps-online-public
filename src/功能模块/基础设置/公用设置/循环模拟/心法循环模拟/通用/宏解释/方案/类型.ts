@@ -11,6 +11,8 @@ export interface 方案页 {
 
 /** 一个动作条按键：普通宏只有一页；伪一键宏按体态各放一个宏 */
 export interface 方案按键 {
+  /** 起手宏单独占一个键 */
+  名称?: string
   页: 方案页[]
 }
 
@@ -18,6 +20,8 @@ export interface 方案按键 {
 export interface 按键段 {
   键: number
   次数: number
+  /** 放出这个技能后就换到下一段，不管放了几个 */
+  直到?: string
 }
 
 /** 和主宏配合的额外宏：代替一部分按键，或者代替循环里的一段 */
@@ -40,6 +44,18 @@ export interface 方案候选 {
   按法: 按键段[]
 }
 
+/** 玩家自己写的宏，出宏时从它开始改 */
+export interface 基础宏 {
+  /** 开打时先按它，可以不填 */
+  起手?: string
+  /** 起手宏放出这个技能（或放够这么多个技能）后，换成主宏 */
+  按到?: string | number
+  /** 不分体态的主宏 */
+  主?: string
+  /** 每个体态的动作条各一个宏 */
+  体态?: Record<string, string>
+}
+
 export interface 方案请求 {
   类型: 方案类型
   心法: string
@@ -53,6 +69,8 @@ export interface 方案请求 {
   宏间调息: boolean
   /** 也用没和游戏核对过名字的 Buff 写条件；默认不用，免得宏在游戏里不生效 */
   用未核对增益?: boolean
+  /** 以它为底来改；1 键、伪一键宏连起手宏一起用，其余只用主宏 */
+  基础宏?: 基础宏
   /** 不写进宏、由玩家自己按的技能 */
   手打技能?: string[]
   辅助宏?: 辅助宏设置[]
@@ -111,6 +129,8 @@ export interface 方案存档 {
 }
 
 export interface 方案结果 {
+  /** 玩家的基础宏原样打出来的成绩 */
+  基础?: { 秒伤: number; 去掉: string[] }
   存档?: 方案存档
   手打: 手打结果[]
   辅助: 辅助宏结果[]

@@ -26,6 +26,8 @@ export interface 快速接口 extends 心法运行接口 {
   /** 下一个会改变「能不能放 / 条件成不成立」的时刻 */
   下个变化: () => number
   有自身增益: (名称: string) => boolean
+  /** 模拟器会自动放、不用手按的技能 */
+  自动放: (名称: string) => boolean
 }
 
 // 模拟器的技能类带静态字段，每次开打前恢复到同一初始状态
@@ -143,7 +145,7 @@ export const 创建快速接口 =
     const 试放 = (名称: string) => {
       const 技能 = 技能表.get(名称)
       const 实例 = 模拟.技能类实例集合[名称] as 原技能实例 | undefined
-      if (!技能 || !实例 || 未学习.has(名称)) return false
+      if (!技能 || !实例 || 未学习.has(名称) || 特殊.不可手放?.(模拟, 名称)) return false
       // 公共调息没转完的直接排除，省掉大半预检
       if (!实例.检查GCD && 模拟.技能释放前检查GCD统一方法(技能) > 误差) return false
       const 资格 = 预检原生释放(模拟, 输入, 名称, false, 特殊.预检浅恢复)
@@ -224,7 +226,7 @@ export const 创建快速接口 =
         for (const 实例 of 实例列表)
           for (const 充能 of 实例.技能运行数据?.待充能时间点 || []) 加入(充能)
         for (const 列表 of [当前状态.自身增益, 当前状态.目标增益])
-          for (const 项 of Object.values(列表)) 加入(现在 + 项.剩余帧 + 0.01)
+          for (const 项 of Object.values(列表)) if (项.剩余帧 > 0) 加入(现在 + 项.剩余帧 + 0.01)
         return 时间
       },
       释放技能: (名称) => {
@@ -238,6 +240,7 @@ export const 创建快速接口 =
       },
       最近释放时刻: 释放时刻,
       有自身增益: (名称) => !!模拟.当前自身buff列表?.[名称],
+      自动放: (名称) => !!特殊.不可手放?.(模拟, 名称),
       能放原动作: (编码) => {
         const 恢复 = 创建原生快照(模拟, new Map())
         try {

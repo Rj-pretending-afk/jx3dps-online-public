@@ -55,6 +55,7 @@ export const 创建心法说明 = (
   自身增益.push(...Object.keys(表.增益体态))
   自身增益.push(...Object.keys(表.增益层数来源 || {}))
   自身增益.push(...Object.keys(表.增益资源来源 || {}))
+  自身增益.push(...Object.keys(表.游戏增益 || {}).filter((名称) => !自身增益.includes(名称)))
   const 环境字段 = { ...通用环境字段, ...表.环境字段 }
   for (const 字段 of Object.keys(表.资源)) delete 环境字段[字段]
   const 小数字段 = ['life', 'mana', ...(表.小数字段 || [])]

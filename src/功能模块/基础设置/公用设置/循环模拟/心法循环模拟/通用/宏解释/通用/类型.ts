@@ -22,6 +22,19 @@ export interface 心法耦合表 {
   状态增益别名: Record<string, { 奇穴: string; 名称: string }>
   增益层数来源?: Record<string, { 名称: string; 层数: number; 对象?: '自身' | '目标' }[]>
   增益资源来源?: Record<string, { 路径: string; 奇穴?: string }>
+  /** 游戏里挂在自己身上、和模拟器的对象或时长不一样的 Buff；多个来源取剩余最久的 */
+  游戏增益?: Record<
+    string,
+    {
+      来源: { 对象: '自身' | '目标'; 名称: string }[]
+      /** 游戏里的时长；不填就用模拟器的 */
+      时长帧?: number
+      /** 点了某个奇穴时的时长 */
+      奇穴时长帧?: Record<string, number>
+      /** 到时间后只把剩余时间算作 0，Buff 仍以模拟器为准 */
+      到时保留?: boolean
+    }
+  >
   DOT: string[]
   字段: Record<string, string>
   资源: Record<string, string>
@@ -198,6 +211,8 @@ export interface 原生特殊规则 {
   局部有效技能索引?: boolean
   释放计划依赖后续技能?: (实例: 原技能实例, 技能: 原技能数据) => boolean
   教师等待GCD技能?: readonly string[]
+  /** 当前设置下由模拟器自动放、宏按了也没用的技能 */
+  不可手放?: (模拟: 原模拟器接口, 名称: string) => boolean
   加载构造器: () => Promise<(参数: Record<string, unknown>) => 原生模拟器>
   读取特殊资源?: (模拟: 原模拟器接口) => Record<string, number>
 }

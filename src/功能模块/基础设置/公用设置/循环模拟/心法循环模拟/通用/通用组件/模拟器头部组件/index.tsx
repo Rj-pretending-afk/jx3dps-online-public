@@ -451,11 +451,7 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
           设置查看中={设置Buff查看中}
         />
         <Tooltip title='照着当前循环自动写 1 键、2 键、伪一键和多段宏，并算出各自的 DPS'>
-          <Button
-            size='small'
-            disabled={!模拟信息?.模拟参数 || cycle?.length < 2 || 模拟信息?.循环执行结果 === '异常'}
-            onClick={打开出宏}
-          >
+          <Button size='small' disabled={!模拟信息?.模拟参数} onClick={打开出宏}>
             出宏
           </Button>
         </Tooltip>

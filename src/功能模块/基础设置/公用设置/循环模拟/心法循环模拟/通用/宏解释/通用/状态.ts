@@ -74,6 +74,19 @@ export const 创建状态读取 = (
           层数: 当前.层数,
         }
     }
+    for (const [名称, 配置] of Object.entries(表.游戏增益 || {})) {
+      const 奇穴 = Object.keys(配置.奇穴时长帧 || {}).find((项) => 模拟.奇穴.includes(项))
+      const 时长 = 奇穴 ? 配置.奇穴时长帧![奇穴] : 配置.时长帧
+      const 剩余 = 配置.来源.flatMap(({ 对象, 名称: 来源 }) => {
+        const 原 = (对象 === '目标' ? 模拟.当前目标buff列表 : 模拟.当前自身buff列表)[来源]
+        const 现 = (对象 === '目标' ? 目标增益 : 自身增益)[来源]
+        if (!原 || !(现?.层数 > 0)) return []
+        const 剩 = 时长 === undefined ? 现.剩余帧 : (原.刷新时间 || 0) + 时长 - 模拟.当前时间
+        return 剩 > 0 || 配置.到时保留 ? [Math.max(0, 剩)] : []
+      })
+      if (剩余.length) 自身增益[名称] = { 层数: 1, 剩余帧: Math.max(...剩余) }
+      else delete 自身增益[名称]
+    }
     for (const [名称, 别名] of Object.entries(表.状态增益别名)) {
       if (模拟.奇穴.includes(别名.奇穴)) {
         if (自身增益[别名.名称]) 自身增益[名称] = { ...自身增益[别名.名称] }

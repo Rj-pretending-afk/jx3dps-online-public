@@ -1,7 +1,9 @@
 import { 创建条件目录 } from '../生成/条件目录'
 import { 创建名称导出 } from '../核心/名称'
 import { 判定条件 } from '../核心/判定'
+import { 解析宏, 解析条件 } from '../核心/解析'
 import type { 决策样本, 目标循环 } from './引擎'
+import { 增益条件可信 } from './增益时长'
 import { 宏字数上限 } from './类型'
 
 /** 宏的一行：技能 + 最多三个条件（& 和 | 同级、右结合，与游戏一致） */
@@ -26,6 +28,8 @@ export const 创建随机 = (种子: number) => {
 }
 
 const 等待权重 = 0.5
+/** 离 Buff 刚上、快没的时刻太近的判断，手一慢就错过，不用（秒） */
+const 时间余量 = 0.4
 
 const 数位 = (值: number) => {
   let 数 = 值 - ((值 >>> 1) & 0x55555555)
@@ -37,7 +41,12 @@ const 数位 = (值: number) => {
  * 从目标循环的决策样本里学宏：在 128 字以内，找一组「条件 + 技能」，
  * 让它在每个时刻选中的技能与目标循环尽量一致。
  */
-export const 创建学习器 = (目标: 目标循环, 随机: () => number, 用未核对增益 = false) => {
+export const 创建学习器 = (
+  心法: string,
+  目标: 目标循环,
+  随机: () => number,
+  用未核对增益 = false,
+) => {
   const { 样本, 说明 } = 目标
   const 技能表 = [...new Set([...目标.技能, ...目标.辅助技能])]
   const 名称导出 = 创建名称导出(说明)
@@ -63,16 +72,29 @@ export const 创建学习器 = (目标: 目标循环, 随机: () => number, 用�
     const 增益 = 文本.match(/^(t?)(?:no)?buff(?:time)?:([^<>=~]+)/)
     if (!增益) return true
     if (增益[2].includes('_')) return false
+    if (!增益条件可信(心法, 增益[2], 文本.includes('bufftime:'))) return false
     const 已核对 = 增益[1] ? 说明.映射.目标增益 : 说明.映射.自身增益
     return 用未核对增益 || Object.prototype.hasOwnProperty.call(已核对, 增益[2])
   }
-  const 去重 = new Map<string, { 文本: string; 位: Uint32Array }>()
-  for (const { 文本, 条件 } of 创建条件目录(
+  const 目录 = 创建条件目录(
     说明,
     样本 as never,
     技能表.map((技能) => ({ 命令: 'cast', 技能 })) as never,
-  )) {
-    if (不用.test(文本) || !名称可用(文本)) continue
+  )
+  /** 每个 Buff 在循环里出现过的最长剩余时间 */
+  const 最长剩余 = new Map<string, number>()
+  const 拆时间 = (文本: string) => 文本.match(/^(t?bufftime:[^<>=~]+)[<>=~]+([\d.]+)$/)
+  for (const { 文本 } of 目录) {
+    const [, 名称, 值] = 拆时间(文本) ?? []
+    if (名称) 最长剩余.set(名称, Math.max(最长剩余.get(名称) ?? 0, Number(值)))
+  }
+  const 时间稳妥 = (文本: string) => {
+    const [, 名称, 值] = 拆时间(文本) ?? []
+    return !名称 || (Number(值) >= 时间余量 && Number(值) <= 最长剩余.get(名称)! - 时间余量)
+  }
+  const 去重 = new Map<string, { 文本: string; 位: Uint32Array }>()
+  for (const { 文本, 条件 } of 目录) {
+    if (不用.test(文本) || !名称可用(文本) || !时间稳妥(文本)) continue
     const 位 = 转位((项) => 判定条件(条件, 项.状态))
     const 成立数 = 位.reduce((和, 格) => 和 + 数位(格), 0)
     if (!成立数 || 成立数 === 样本.length) continue
@@ -99,6 +121,20 @@ export const 创建学习器 = (目标: 目标循环, 随机: () => number, 用�
     for (let i = 0; i < 格数; i++) 位[i] &= 放[i]
     return { 技能, 原子, 符, 位, 字数 }
   }
+
+  /** 去掉永远轮不到的行：上面已经有同一个技能的无条件行，或者条件一样的行 */
+  const 规整 = (宏: 宏) =>
+    宏.filter(
+      (行, 序) =>
+        !宏
+          .slice(0, 序)
+          .some(
+            (前) =>
+              前.技能 === 行.技能 &&
+              (!前.原子.length ||
+                (前.原子.join() === 行.原子.join() && 前.符.join() === 行.符.join())),
+          ),
+    )
 
   const 总字数 = (宏: 宏) => 宏.reduce((和, 项) => 和 + 项.字数, -1)
 
@@ -201,7 +237,8 @@ export const 创建学习器 = (目标: 目标循环, 随机: () => number, 用�
     } else if (当前.原子.length) {
       宏[位] = 减条件(当前, Math.floor(随机() * 当前.原子.length))
     } else 宏[位] = 随机行(名次, 当前.技能)
-    return 宏.length && 总字数(宏) <= 宏字数上限 ? 宏 : undefined
+    const 好 = 规整(宏)
+    return 好.length && 总字数(好) <= 宏字数上限 ? 好 : undefined
   }
 
   const 取技能池 = (范围: number[]) => {
@@ -235,6 +272,118 @@ export const 创建学习器 = (目标: 目标循环, 随机: () => number, 用�
       }
     }
     return 最好
+  }
+
+  /**
+   * 从循环里推导宏：每次挑「放对最多、抢错最少」的一行接在下面，
+   * 再看剩下没人管的时刻需要什么，直到没有值得加的行。同时保留几条路，免得第一步选窄了。
+   */
+  const 推导 = (
+    范围: number[],
+    {
+      抢罚 = 1,
+      字罚 = 0.01,
+      /** 随机不看一部分条件，换出不同的写法 */
+      丢弃 = 0,
+      束宽 = 3,
+    } = {},
+  ): 宏 => {
+    const 池 = 取技能池(范围)
+    const 候选 = 原子表.flatMap((_, 序) => (随机() < 丢弃 ? [] : [序]))
+    const 行表 = new Map<string, 宏行>()
+    const 取行 = (技能: number, 原子: number[], 符: ('&' | '|')[]) => {
+      const 键 = 技能 + ':' + 原子.join() + 符.join('')
+      let 行 = 行表.get(键)
+      if (!行) 行表.set(键, (行 = 建行(技能, 原子, 符)))
+      return 行
+    }
+    const 加分 = ({ 技能, 位, 字数 }: 宏行, 剩: Uint32Array) => {
+      const 对 = 该放[技能]
+      let 分 = -字罚 * 字数
+      for (let i = 0; i < 格数; i++) {
+        const 中 = 剩[i] & 位[i]
+        if (!中) continue
+        分 += 数位(中 & 对[i]) - 抢罚 * 数位(中 & ~对[i] & ~该等[i])
+        for (let 抢 = 中 & 该等[i]; 抢; 抢 &= 抢 - 1)
+          分 -= 权重[(i << 5) + 31 - Math.clz32(抢 & -抢)]
+      }
+      return 分
+    }
+    const 排前 = (行列: 宏行[], 剩: Uint32Array, 数: number) =>
+      行列
+        .map((行) => ({ 行, 分: 加分(行, 剩) }))
+        .sort((左, 右) => 右.分 - 左.分)
+        .slice(0, 数)
+    let 束 = [{ 宏: [] as 宏, 剩: 转范围(范围), 分: 0 }]
+    for (;;) {
+      const 下一批: typeof 束 = []
+      for (const 项 of 束) {
+        const 可加 = 池.flatMap((技能) => {
+          const 单 = 排前(
+            [取行(技能, [], []), ...候选.map((序) => 取行(技能, [序], []))],
+            项.剩,
+            80,
+          )
+          const 带条件 = 单.map((项) => 项.行).filter((行) => 行.原子.length)
+          const 双 = 带条件
+            .slice(0, 5)
+            .flatMap((左) =>
+              带条件.flatMap((右) =>
+                右 === 左
+                  ? []
+                  : (['&', '|'] as const).map((符) => 取行(技能, [左.原子[0], 右.原子[0]], [符])),
+              ),
+            )
+          return [...单.slice(0, 束宽), ...排前(双, 项.剩, 束宽)]
+        })
+        let 收 = 0
+        for (const { 行, 分 } of 可加.sort((左, 右) => 右.分 - 左.分)) {
+          if (分 <= 0 || 收 >= 束宽) break
+          const 宏 = 规整([...项.宏, 行])
+          if (宏.length === 项.宏.length || 总字数(宏) > 宏字数上限) continue
+          收++
+          下一批.push({ 宏, 剩: 项.剩.map((格, i) => 格 & ~行.位[i]), 分: 项.分 + 分 })
+        }
+      }
+      if (!下一批.length) return 束[0].宏.length ? 束[0].宏 : [建行(抽(池), [], [])]
+      束 = 下一批.sort((左, 右) => 右.分 - 左.分).slice(0, 束宽)
+    }
+  }
+
+  /** 挑一个放错的时刻，对着它改：给抢先的行加条件，或者让该放的技能排到它前面 */
+  const 改错 = (原: 宏, 范围: number[]): 宏 | undefined => {
+    const 首中 = (i: number) => 原.findIndex(({ 位 }) => (位[i >> 5] >>> (i & 31)) & 1)
+    const 错处 = 范围.filter((i) => (原[首中(i)]?.技能 ?? -1) !== 答案[i])
+    if (!错处.length) return undefined
+    const 错 = 抽(错处)
+    const 行号 = 首中(错)
+    const 答 = 答案[错]
+    const 换 = (序: number, 行: 宏行) => 原.map((旧, i) => (i === 序 ? 行 : 旧))
+    const 新列: 宏[] = []
+    原子表.forEach(({ 位 }, 序) => {
+      if (!((位[错 >> 5] >>> (错 & 31)) & 1)) {
+        if (行号 < 0 || 原[行号].原子.length >= 3) return
+        const { 技能, 原子, 符 } = 原[行号]
+        新列.push(换(行号, 建行(技能, [序, ...原子], 原子.length ? ['&', ...符] : [])))
+        return
+      }
+      if (答 < 0) return
+      const 行 = 建行(答, [序], [])
+      新列.push(行号 < 0 ? [...原, 行] : [...原.slice(0, 行号), 行, ...原.slice(行号)])
+      // 该放的技能已经有行，只是条件没成立：放宽它
+      原.forEach(({ 技能, 原子, 符 }, i) => {
+        if (技能 === 答 && 原子.length && 原子.length < 3 && (行号 < 0 || i < 行号))
+          新列.push(换(i, 建行(技能, [序, ...原子], ['|', ...符])))
+      })
+    })
+    const 内 = 转范围(范围)
+    const 好 = 新列
+      .map(规整)
+      .filter((宏) => 总字数(宏) <= 宏字数上限)
+      .map((宏) => ({ 宏, 分: 按位打分(宏, 内) }))
+      .sort((左, 右) => 右.分 - 左.分)
+      .slice(0, 12)
+    return 好.length ? 好[Math.floor(随机() ** 2 * 好.length)].宏 : undefined
   }
 
   /** 不带条件的优先级宏：越是「能放就该放」的技能排越前，加点随机换换次序 */
@@ -299,8 +448,61 @@ export const 创建学习器 = (目标: 目标循环, 随机: () => number, 用�
       if (技能 < 0 || 原子.includes(-1)) return undefined
       宏.push(建行(技能, 原子, (条件?.match(/[&|]/g) ?? []) as ('&' | '|')[]))
     }
-    return 宏
+    return 规整(宏)
   }
 
-  return { 导入, 垫底, 去技能, 学, 朴素, 减条件, 打分, 变异, 排名, 取技能池, 逐技能命中, 导出, 抽 }
+  /** 读玩家自己写的宏：条件不在目录里的也收下，循环里没有的技能去掉 */
+  const 读玩家宏 = (文本: string) => {
+    const { 页 } = 解析宏(文本, 说明)
+    if (页.length > 1) throw new Error('一个框里只放一个宏，不要写 #page')
+    const 行列 = 文本.split(/\r\n|\n|\r/)
+    const 去掉: string[] = []
+    const 宏: 宏 = []
+    for (const 语句 of 页[0].语句) {
+      if (语句.命令 === 'mcast') throw new Error('这里不支持 /mcast，请直接写技能')
+      const 技能 = 技能表.indexOf(语句.技能)
+      if (技能 < 0) {
+        去掉.push(名称导出.技能(语句.技能))
+        continue
+      }
+      const 内容 = 行列[语句.行号 - 1].trim().replace(/^\/\w+\s+/, '')
+      const 条件 = (
+        内容.match(/^\[(.*?)\]/)?.[1] ??
+        内容.match(/^(.*\S)\s+\S+$/)?.[1] ??
+        ''
+      ).replace(/\s+/g, '')
+      const 原子 = 条件
+        .split(/[&|]/)
+        .filter(Boolean)
+        .map((文本) => {
+          const 已有 = 原子表.findIndex((项) => 项.文本 === 文本)
+          if (已有 >= 0) return 已有
+          const 解析 = 解析条件(文本, 说明)
+          return 原子表.push({ 文本, 位: 转位((项) => 判定条件(解析, 项.状态)) }) - 1
+        })
+      宏.push(建行(技能, 原子, (条件.match(/[&|]/g) ?? []) as ('&' | '|')[]))
+    }
+    if (!宏.length) throw new Error('宏里的技能当前循环都没有用到')
+    if (总字数(宏) > 宏字数上限) throw new Error(`超过 ${宏字数上限} 字`)
+    return { 宏: 规整(宏), 去掉: [...new Set(去掉)] }
+  }
+
+  return {
+    导入,
+    读玩家宏,
+    垫底,
+    去技能,
+    学,
+    推导,
+    改错,
+    朴素,
+    减条件,
+    打分,
+    变异,
+    排名,
+    取技能池,
+    逐技能命中,
+    导出,
+    抽,
+  }
 }

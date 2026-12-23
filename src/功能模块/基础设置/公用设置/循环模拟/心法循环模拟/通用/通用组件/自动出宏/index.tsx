@@ -20,7 +20,7 @@ import { 取线程数, 存线程数, 满核心 } from '@/工具函数/线程数'
 import { use心法数据 } from '@/心法模块/心法上下文'
 import CycleSimulatorContext from '../../../../context'
 import { 循环内容键 } from '../../../../use撤销循环'
-import { 生成实际技能序列 } from '../../通用函数'
+import { 生成实际技能序列, 获取实际技能数据 } from '../../通用函数'
 import { 创建宏存储 } from '../../宏解释/工具/配置存储'
 import { 收敛轮数, 已达标 } from '../../宏解释/方案/运行方案'
 import type { 任务状态, 方案记录, 结束原因 } from '../../宏解释/方案/运行方案'
@@ -28,9 +28,12 @@ import { 循环技能名 } from '../../宏解释/方案/分工'
 import { 宏字数上限 } from '../../宏解释/方案/类型'
 import type { 插入说明, 方案类型, 方案结果 } from '../../宏解释/方案/类型'
 import { 开始出宏, 停止出宏, 时长文字, 取记录存储, 订阅出宏, 读取出宏 } from './出宏任务'
-import { 创建设置存储, 补全设置 } from './存储'
+import { 创建设置存储, 补全设置, 规则版本 } from './存储'
 import type { 出宏档案, 出宏设置 } from './存储'
 import 分工设置, { 取有效辅助宏 } from './分工设置'
+import 我的宏, { 取基础宏 } from './我的宏'
+import { 开始打宏 } from './打宏任务'
+import { 结果候选 } from '../../宏解释/方案/候选'
 import styles from './index.module.less'
 
 const 类型表: { 类型: 方案类型; 名称: string; 说明: string }[] = [
@@ -145,7 +148,8 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
   const 设置存储 = useMemo(() => 创建设置存储(心法.名称), [心法.名称])
   const [设置, 设置设置] = useState<出宏设置>(() => 补全设置(设置存储.读取().设置))
   const { 类型: 选中, 预算秒, 宏间调息, 用未核对增益 } = 设置
-  const 更改 = (新: Partial<出宏设置>) => 设置设置((旧) => ({ ...旧, ...新 }))
+  const 更改 = (新: Partial<出宏设置> | ((旧: 出宏设置) => Partial<出宏设置>)) =>
+    设置设置((旧) => ({ ...旧, ...(typeof 新 === 'function' ? 新(旧) : 新) }))
   const [看对照, 设置看对照] = useState<Partial<Record<方案类型, boolean>>>({})
   const [查看键, 设置查看键] = useState<string>()
 
@@ -165,8 +169,35 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
   const 技能列 = useMemo(() => 循环技能名(生成实际技能序列(cycle ?? [])), [cycle])
   const 辅助宏 = 取有效辅助宏(设置, 技能列)
   const 手打技能 = 设置.手打技能.filter((技能) => 技能列.includes(技能))
-  const 设置键 = JSON.stringify([手打技能, 辅助宏, 宏间调息, 用未核对增益])
+  const 基础宏 = 设置.从我的宏改 ? 取基础宏(设置.我的宏) : undefined
+  const 设置键 = JSON.stringify([规则版本, 手打技能, 辅助宏, 宏间调息, 用未核对增益, 基础宏])
+  const [在放, 设置在放] = useState(false)
 
+  /** 用自己的宏生成循环，不需要现成的循环 */
+  const 打宏参数 = useMemo(() => {
+    if (!模拟信息?.模拟参数) return undefined
+    const { 测试循环: _忽略, ...参数 } = 模拟信息.模拟参数
+    return {
+      心法: 心法.名称,
+      参数,
+      循环: [],
+      状态: { data: 数据 },
+      评分: {
+        奇穴数据: 上下文.奇穴信息,
+        秘籍信息: 上下文.秘籍信息,
+        增益启用: 上下文.增益启用,
+      },
+      宏间调息,
+    }
+  }, [
+    模拟信息?.模拟参数,
+    心法.名称,
+    数据,
+    上下文.奇穴信息,
+    上下文.秘籍信息,
+    上下文.增益启用,
+    宏间调息,
+  ])
   const 可运行 = !!模拟信息?.模拟参数 && cycle?.length >= 2 && 模拟信息?.循环执行结果 !== '异常'
 
   // 影响 DPS 的东西都算进指纹：参数、奇穴秘籍、装备、增益
@@ -228,6 +259,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
         用未核对增益,
         手打技能,
         辅助宏,
+        基础宏,
       }),
       档案: {
         键: 当前键,
@@ -243,9 +275,9 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
     })
   }
 
-  const 放回循环 = (档案: 出宏档案) => {
+  const 换循环 = (循环: 出宏档案['循环'], 说法: string) => {
     const 新: typeof cycle = []
-    for (const { 技能名称, 额外信息 } of 档案.循环) {
+    for (const { 技能名称, 额外信息 } of 循环) {
       const 基础 = 模拟信息?.技能基础数据?.find(
         (项: { 技能名称?: string }) => 项.技能名称 === 技能名称,
       )
@@ -256,7 +288,37 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
       新.push({ ...基础, 额外信息 })
     }
     上下文.setCycle(新)
-    message.success('已放回这条循环，可按 Ctrl+Z 撤销')
+    message.success(说法 + '，可按 Ctrl+Z 撤销')
+  }
+  const 放进模拟器 = (序列: string[]) =>
+    换循环(
+      序列.map((编码) => {
+        const { 实际技能名称, 额外信息 } = 获取实际技能数据(编码)
+        return { 技能名称: 实际技能名称, 额外信息: 额外信息 || undefined }
+      }),
+      '已换成宏打出来的循环',
+    )
+  /** 照算出来的宏再打一遍，把打出的循环放进模拟器 */
+  const 放结果循环 = async (结果: 方案结果) => {
+    if (!请求) return
+    设置在放(true)
+    try {
+      const { 序列 } = await 开始打宏(
+        structuredClone({
+          ...请求,
+          状态: { data: 数据 },
+          宏间调息,
+          手打技能,
+          辅助宏,
+          候选: 结果候选(结果),
+        }),
+      )
+      放进模拟器(序列)
+    } catch (异常) {
+      message.error(异常 instanceof Error ? 异常.message : '生成循环失败')
+    } finally {
+      设置在放(false)
+    }
   }
 
   const 删记录 = (键: string) => {
@@ -285,7 +347,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
         const 文本 = 翻页
           ? 键.页.map((页) => `#page ${页.页名}\n${页.文本}`).join('\n')
           : 键.页[0].文本
-        存(类型名 + (结果.按键.length > 1 ? ` ${i + 1}` : ''), 文本, 翻页)
+        存(类型名 + (键.名称 ? ` ${键.名称}` : 结果.按键.length > 1 ? ` ${i + 1}` : ''), 文本, 翻页)
       })
       for (const 项 of 结果.辅助) if (项.文本) 存(项.名称 || '辅助宏', 项.文本, false)
       message.success('已存到宏栏')
@@ -370,6 +432,15 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
             </span>
           </Tooltip>
         </div>
+        {结果.基础 && (
+          <span className={styles.说明}>
+            你的宏原样打是 {结果.基础.秒伤} DPS，改完
+            {结果.秒伤 >= 结果.基础.秒伤 ? '提高' : '降低'}{' '}
+            {((Math.abs(结果.秒伤 - 结果.基础.秒伤) / 结果.基础.秒伤) * 100).toFixed(1)}%
+            {结果.基础.去掉.length > 0 &&
+              `。${结果.基础.去掉.join('、')} 不用自己放（当前循环里没有，或已设成自动），从宏里去掉了`}
+          </span>
+        )}
         {白加键 && (
           <Alert type='info' showIcon message='多加的键没有带来提升，这次直接用 1 键宏就好。' />
         )}
@@ -379,13 +450,15 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
               <宏文本
                 key={`${i}-${页.体态 ?? ''}`}
                 标题={
-                  页.页名
-                    ? `${页.页名} 动作条`
-                    : 结果.按键.length > 1
-                      ? `${圈号[i]} 宏 ${i + 1}（放 ${键.释放次数} 次）`
-                      : 结果.辅助.length
-                        ? '主宏'
-                        : '宏'
+                  键.名称
+                    ? `${键.名称}（放 ${键.释放次数} 个技能后换）`
+                    : 页.页名
+                      ? `${页.页名} 动作条`
+                      : 结果.按键.length > 1
+                        ? `${圈号[i]} 宏 ${i + 1}（放 ${键.释放次数} 次）`
+                        : 结果.辅助.length
+                          ? '主宏'
+                          : '宏'
                 }
                 文本={页.文本}
               />
@@ -460,9 +533,23 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
             {需手动.join('、')} 不在宏里，要自己手动做，DPS 按当前循环里的时间计入。
           </div>
         )}
-        <Button size='small' onClick={() => 存入宏栏(名称, 结果)}>
-          存到宏栏
-        </Button>
+        <Space wrap>
+          <Button size='small' onClick={() => 存入宏栏(名称, 结果)}>
+            存到宏栏
+          </Button>
+          {显示键 === 当前键 && (
+            <Tooltip title='把当前循环换成这个宏实际打出来的循环，可以撤销'>
+              <Button
+                size='small'
+                loading={在放}
+                disabled={运行中}
+                onClick={() => 放结果循环(结果)}
+              >
+                放进循环模拟器
+              </Button>
+            </Tooltip>
+          )}
+        </Space>
       </>
     )
   }
@@ -590,6 +677,17 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
             </Checkbox>
           </Tooltip>
         </Space>
+        {打宏参数 && (
+          <我的宏
+            心法={心法.名称}
+            设置={设置}
+            更改={更改}
+            请求={打宏参数}
+            有循环={cycle?.length > 0}
+            disabled={运行中}
+            放进模拟器={放进模拟器}
+          />
+        )}
         <分工设置 设置={设置} 更改={更改} 技能列={技能列} disabled={运行中} />
         <Space>
           {运行中 ? (
@@ -623,7 +721,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
               onChange={(键) => 设置查看键(键)}
             />
             {显示档案 && 循环已变化 && (
-              <Button size='small' onClick={() => 放回循环(显示档案)}>
+              <Button size='small' onClick={() => 换循环(显示档案.循环, '已放回这条循环')}>
                 放回这条循环
               </Button>
             )}
