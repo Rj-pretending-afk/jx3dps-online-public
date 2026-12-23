@@ -18,6 +18,8 @@ import { use心法数据 } from '@/心法模块/心法上下文'
 import CycleSimulatorContext from '../../../../context'
 import { 循环内容键 } from '../../../../use撤销循环'
 import { 生成实际技能序列 } from '../../通用函数'
+import { 可选位置, 技能位置列表 } from '../../通用函数/技能位置'
+import type { 技能位置 } from '../../通用函数/技能位置'
 import type { 循环基础技能数据类型 } from '../../通用框架/类型定义/技能'
 import { 更好 } from './优化器'
 import { 取线程数, 存线程数, 满核心 } from '@/工具函数/线程数'
@@ -32,13 +34,14 @@ import type { 改动 } from './类型'
 import styles from './index.module.less'
 
 type 改动类型 = 改动['类型']
-const 全部改动: 改动类型[] = ['交换', '移动', '插入', '删除', '替换']
+const 全部改动: 改动类型[] = ['交换', '移动', '插入', '删除', '替换', 'GCD位置']
 const 改动说明: Record<改动类型, string> = {
   交换: '交换相邻（最多隔 2 个）的两个技能',
   移动: '把一个技能前后挪动几格',
   插入: '插入一个循环里已有的技能',
   删除: '删掉一个技能',
   替换: '把一个技能换成循环里已有的另一个技能',
+  GCD位置: '不占公共 GCD 的技能在默认 / 贴左 / 中间 / 贴右之间换（循环里右键技能也能手动设）',
 }
 const 时间选项 = [
   { label: '15 秒', value: 15 },
@@ -107,8 +110,9 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
   const { 列表: 不推迟全部, 切换: 切换不推迟 } = use不推迟技能(心法.名称)
   const { 取: 取最大延迟, 设: 设最大延迟 } = use不推迟上限(心法.名称)
   const [遵守不推迟, 设置遵守不推迟] = useState(true)
+  const [保留手设位置, 设置保留手设位置] = useState(true)
   // 词表：循环里出现过的每种「技能 + 额外信息」，序列用它的下标表示
-  const { 词表, 词条目, 初始序列 } = useMemo(() => {
+  const { 词表, 词条目, 初始序列, 原词数, 位置变体, 手设位置词 } = useMemo(() => {
     const 文本列表 = 生成实际技能序列(cycle || [])
     const 下标 = new Map<string, number>()
     const 词表: string[] = []
@@ -123,8 +127,56 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
       }
       return 词
     })
-    return { 词表, 词条目, 初始序列 }
-  }, [cycle])
+    // 不占公共 GCD 的技能：再加上它在其他 GCD 内位置的版本（不出现在初始序列里，只给「GCD位置」改动用）
+    const 基础数据 = 模拟信息?.技能基础数据 as
+      | { 技能名称: string; 技能GCD组?: string }[]
+      | undefined
+    const 位置变体 = new Map<number, number[]>()
+    const 手设位置词 = new Set<number>()
+    const 原词数 = 词表.length
+    const 分组 = new Map<string, number[]>()
+    for (let 词 = 0; 词 < 原词数; 词++) {
+      const 条目 = 词条目[词]
+      const 基础 = 基础数据?.find((项) => 项.技能名称 === 条目?.技能名称)
+      if (
+        !可选位置({
+          技能名称: 条目?.技能名称,
+          技能GCD组: 基础?.技能GCD组 ?? (条目 as any)?.技能GCD组,
+        })
+      )
+        continue
+      const { 位置: 原位置, 延迟: _延迟, ...其他 } = (条目?.额外信息 || {}) as Record<string, any>
+      if (原位置) 手设位置词.add(词)
+      const 组键 = `${条目.技能名称}|${JSON.stringify(其他)}`
+      const 组 = 分组.get(组键) || []
+      // 默认 + 三种位置，各一个词（已有的直接复用）
+      for (const 位置 of [undefined, ...技能位置列表] as (技能位置 | undefined)[]) {
+        const 额外信息 = { ...其他, ...(位置 ? { 位置 } : {}) }
+        const 新条目 = {
+          ...条目,
+          额外信息: Object.keys(额外信息).length ? 额外信息 : undefined,
+        } as 循环基础技能数据类型
+        if (!新条目.额外信息) delete 新条目.额外信息
+        const 文本 = 生成实际技能序列([新条目])[0]
+        let 新词 = 下标.get(文本)
+        if (新词 === undefined) {
+          新词 = 词表.length
+          下标.set(文本, 新词)
+          词表.push(文本)
+          词条目.push(新条目)
+        }
+        if (!组.includes(新词)) 组.push(新词)
+      }
+      分组.set(组键, 组)
+    }
+    for (const 组 of 分组.values())
+      for (const 词 of 组)
+        位置变体.set(
+          词,
+          组.filter((别) => 别 !== 词),
+        )
+    return { 词表, 词条目, 初始序列, 原词数, 位置变体, 手设位置词 }
+  }, [cycle, 模拟信息?.技能基础数据])
 
   // 只有出现在当前循环里的不推迟技能才有意义
   const 循环技能名 = useMemo(() => new Set(词条目.map((项) => 项?.技能名称)), [词条目])
@@ -150,6 +202,10 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
     const 可编辑 = new Set(
       词条目.map((项, i) => (项?.技能名称 === '换行' ? -1 : i)).filter((i) => i >= 0),
     )
+    // 手动设过位置的那几处不让优化器改位置（其他改动照常）
+    const 用到的变体 = new Map<number, number[]>(
+      [...位置变体].filter(([词]) => !(保留手设位置 && 手设位置词.has(词))),
+    )
     void 开始优化({
       评分: {
         奇穴数据: 上下文.奇穴信息,
@@ -163,7 +219,9 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
         初始序列,
         邻域: {
           可编辑,
-          可插入: [...可编辑],
+          // 插入 / 替换只用循环里原有的技能，位置交给「GCD位置」改动
+          可插入: [...可编辑].filter((词) => 词 < 原词数),
+          位置变体: 用到的变体,
           允许: Object.fromEntries(全部改动.map((类型) => [类型, 允许改动.includes(类型)])) as any,
           最远移动: 6,
         },
@@ -214,7 +272,8 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
         <span>
           {条目?.图标 ? <img className={styles.图标} src={条目.图标} alt='' /> : null}
           {条目?.技能名称}
-          {额外 ? '*' : ''}
+          {(条目?.额外信息 as any)?.位置 ? `·${(条目?.额外信息 as any).位置}` : ''}
+          {额外 && !(条目?.额外信息 as any)?.位置 ? '*' : ''}
         </span>
       </Tooltip>
     )
@@ -281,6 +340,20 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
               }))}
             />
           </div>
+          {位置变体.size ? (
+            <div className={styles.设置项}>
+              <Tooltip title='你在循环里右键设过「GCD 内位置」的那几处，优化时不改它们的位置（还是可以被挪动）。不勾的话也会试别的位置，改了会在下面的改动里列出来。'>
+                <Checkbox
+                  checked={保留手设位置}
+                  disabled={运行中 || !允许改动.includes('GCD位置')}
+                  onChange={(e) => 设置保留手设位置(e.target.checked)}
+                >
+                  保留我手动设的 GCD 内位置
+                  {手设位置词.size ? `（${手设位置词.size} 种）` : ''}
+                </Checkbox>
+              </Tooltip>
+            </div>
+          ) : null}
           <div className={styles.设置项}>
             <Tooltip title='设一个战斗时长：比当前循环短就从那个时间截断；比当前循环长就把后面的循环段（不含起手）一遍遍接上补够，会试几个不同的起点，挑秒伤最高的，再在这个长度上优化。'>
               <Checkbox

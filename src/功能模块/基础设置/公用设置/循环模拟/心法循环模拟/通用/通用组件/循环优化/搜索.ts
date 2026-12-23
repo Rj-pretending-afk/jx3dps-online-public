@@ -20,7 +20,16 @@ export interface 邻域配置 {
   /** 可以插入或替换成的词 */
   可插入: number[]
   /** 允许的改动类型 */
-  允许: { 交换: boolean; 移动: boolean; 插入: boolean; 删除: boolean; 替换: boolean }
+  允许: {
+    交换: boolean
+    移动: boolean
+    插入: boolean
+    删除: boolean
+    替换: boolean
+    GCD位置?: boolean
+  }
+  /** 词 → 同一技能其他 GCD 内位置的词（只有不占公共 GCD 的技能有） */
+  位置变体?: Map<number, number[]>
   /** 移动的最远距离 */
   最远移动: number
 }
@@ -43,6 +52,7 @@ export const 应用改动 = (序列: number[], 改: 改动): number[] => {
       新.splice(改.位置, 1)
       return 新
     case '替换':
+    case 'GCD位置':
       新[改.位置] = 改.词
       return 新
   }
@@ -60,8 +70,9 @@ export const 随机改动 = (序列: number[], 配置: 邻域配置, 随机: () 
       ['替换', 0.15],
       ['插入', 0.15],
       ['删除', 0.15],
+      ['GCD位置', 0.2],
     ] as [改动['类型'], number][]
-  ).filter(([类型]) => 配置.允许[类型])
+  ).filter(([类型]) => 配置.允许[类型] && (类型 !== 'GCD位置' || !!配置.位置变体?.size))
   if (!权重.length) return undefined
   const 总权重 = 权重.reduce((和, [, 值]) => 和 + 值, 0)
 
@@ -97,6 +108,15 @@ export const 随机改动 = (序列: number[], 配置: 邻域配置, 随机: () 
       case '删除':
         if (可选位置.length <= 1) continue
         return { 类型, 位置: 甲 }
+      case 'GCD位置': {
+        // 随便挑一处有位置变体的技能，换成另一种位置
+        const 可换: number[] = []
+        序列.forEach((词, 位置) => 配置.位置变体?.get(词)?.length && 可换.push(位置))
+        if (!可换.length) return undefined
+        const 位置 = 可换[随机整数(随机, 可换.length)]
+        const 变体 = 配置.位置变体!.get(序列[位置])!
+        return { 类型, 位置, 词: 变体[随机整数(随机, 变体.length)] }
+      }
     }
   }
   return undefined

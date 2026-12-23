@@ -46,6 +46,8 @@ export type 改动 =
   | { 类型: '插入'; 位置: number; 词: number }
   | { 类型: '删除'; 位置: number }
   | { 类型: '替换'; 位置: number; 词: number }
+  /** 不占公共 GCD 的技能换一种 GCD 内位置（换成同一技能的另一个位置变体） */
+  | { 类型: 'GCD位置'; 位置: number; 词: number }
 
 export interface 候选 {
   序列: number[]
