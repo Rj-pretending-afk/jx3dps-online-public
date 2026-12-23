@@ -1,70 +1,31 @@
 import { 每秒郭氏帧 } from '@/数据/常量'
-import type { 按键段 } from './类型'
+import type { 心法说明 } from '../类型'
+import type { 决策样本 } from './引擎'
+import { 建走键 } from './换键'
+import type { 换键规则 } from './类型'
 
-/** 循环切成的几段：起手只打一次，其余每种小节各配一个宏 */
-export interface 分段方案 {
-  /** 每个键叫什么；第几个键就是第几个宏 */
+/** 起手宏按到放出「直到」第「遍」次 */
+export interface 起手段 {
+  直到: string
+  遍: number
+}
+
+/** 循环宏之外再配几个宏，各在什么时候按；第 0 个是平时按的循环宏 */
+export interface 换宏计划 {
   名称: string[]
-  段: 按键段[]
-  /** 越小越整齐：同一个宏里，前两个技能相同后面就该接同一个技能 */
-  乱: number
+  规则: 换键规则[]
+  /** 除了循环宏的那几个，再往上加宏时用 */
+  块列: 换宏块[]
 }
 
-const 不限次数 = 1e9
 /** 起手最多这么久，再长就不叫起手了 */
-const 起手上限帧 = 45 * 每秒郭氏帧
+export const 起手上限帧 = 45 * 每秒郭氏帧
+/** 平均隔这么久才放一次的，算爆发或长 CD 技能 */
+const 长间隔帧 = 12 * 每秒郭氏帧
 /** 平均不到这么久就换一次宏，手上按不过来 */
-const 最短段帧 = 8 * 每秒郭氏帧
-const 最多小节种类 = 3
+const 最短段帧 = 5 * 每秒郭氏帧
 
-/** 两个小节差多少：0 = 一模一样，1 = 毫无关系 */
-const 小节差 = (左: string[], 右: string[]) => {
-  let 前 = [0, ...右.map((_, i) => i + 1)]
-  左.forEach((项, i) => {
-    const 新 = [i + 1]
-    右.forEach((另, j) => 新.push(Math.min(前[j + 1] + 1, 新[j] + 1, 前[j] + (项 === 另 ? 0 : 1))))
-    前 = 新
-  })
-  return 前[右.length] / Math.max(左.length, 右.length, 1)
-}
-
-interface 小节 {
-  /** 不含 */
-  到: number
-  技能: string[]
-  /** 结尾没有出现换宏的记号，是战斗结束时剩下的半截 */
-  半截: boolean
-}
-
-const 切小节 = (技能: string[], 记号: string[]) => {
-  const 列: 小节[] = []
-  let 从 = 0
-  技能.forEach((项, i) => {
-    const 切 = 记号.includes(项)
-    if (!切 && i < 技能.length - 1) return
-    列.push({ 到: i + 1, 技能: 技能.slice(从, i + 1), 半截: !切 })
-    从 = i + 1
-  })
-  return 列
-}
-
-/** 把小节归成几种，回传每个小节是第几种；归不成就回 undefined */
-const 归类 = (列: 小节[], 门槛: number): number[] | undefined => {
-  const 整 = 列.filter((项) => !项.半截)
-  const 代表: 小节[] = []
-  for (const 项 of 整) if (代表.every((另) => 小节差(项.技能, 另.技能) > 门槛)) 代表.push(项)
-  const 最近 = (项: 小节, 组: 小节[]) => {
-    // 半截的小节只和别人的前半段比
-    const 差 = 组.map(({ 技能 }) => 小节差(项.技能, 项.半截 ? 技能.slice(0, 项.技能.length) : 技能))
-    return 差.indexOf(Math.min(...差))
-  }
-  // 只出现过一次的不值得单独写一个宏，并进最像的那种
-  const 归 = 整.map((项) => 最近(项, 代表))
-  const 常见 = 代表.filter((_, 号) => 归.filter((项) => 项 === 号).length >= 2)
-  if (!常见.length || 常见.length > 最多小节种类) return undefined
-  return 列.map((项) => 最近(项, 常见))
-}
-
+/** 越小越整齐：同一个宏里，前两个技能相同后面就该接同一个技能 */
 const 算乱 = (技能: string[], 键: number[]) => {
   const 接 = new Map<string, Map<string, number>>()
   技能.forEach((项, i) => {
@@ -81,73 +42,128 @@ const 算乱 = (技能: string[], 键: number[]) => {
   return 乱
 }
 
-/** 爆发 = 带着别的小节里没有的技能，而且那个技能用得最少；占了一半以上时间的不算爆发 */
-const 找爆发 = (技能: string[], 键: number[], 种类: number[]) => {
-  const 用到 = 种类.map((号) => ({ 号, 集: new Set(技能.filter((_, i) => 键[i] === 号)) }))
-  let 选: { 号: number; 次: number } | undefined
-  for (const { 号, 集 } of 用到) {
-    if (键.filter((项) => 项 === 号).length > 键.length / 2) continue
-    for (const 项 of 集) {
-      if (用到.some((另) => 另.号 !== 号 && 另.集.has(项))) continue
-      const 次 = 技能.filter((另) => 另 === 项).length
-      if (!选 || 次 < 选.次) 选 = { 号, 次 }
-    }
+/** 「放够几个技能」换个好记的说法：放出某个技能第几次 */
+export const 起手到 = (技能: string[], 数: number): 起手段 => {
+  const 直到 = 技能[数 - 1]
+  return { 直到, 遍: 技能.slice(0, 数).filter((项) => 项 === 直到).length }
+}
+
+/** 起手换主宏的时机：拿掉这一段之后，剩下的循环最整齐的几种 */
+export const 找起手 = (技能: string[], 时间: number[]): 起手段[] => {
+  const 列: { 数: number; 乱: number }[] = []
+  for (let 数 = 4; 数 < 技能.length / 2 && 时间[数 - 1] - 时间[0] <= 起手上限帧; 数++) {
+    const 键 = 技能.map((_, i) => (i < 数 ? 0 : 1))
+    列.push({ 数, 乱: 算乱(技能, 键) })
   }
-  return 选?.号
+  const 选: number[] = []
+  for (const { 数 } of 列.sort((左, 右) => 左.乱 - 右.乱))
+    if (选.length < 5 && 选.every((项) => Math.abs(项 - 数) > 1)) 选.push(数)
+  return 选.map((数) => 起手到(技能, 数))
+}
+
+/** 循环宏之外的一个宏：什么时候换过去、什么时候换回来 */
+export interface 换宏块 {
+  名称: string
+  规则: (键: number, 循环键: number) => 换键规则[]
 }
 
 /**
- * 看循环能分成几段：找一两个反复出现的技能当「换宏的记号」，在它后面切开，
- * 差不多的小节归成一种，开头的几小节就是起手。所有切法按整齐程度排好。
+ * 按爆发、长 CD 技能和 Buff 状态，看已有的宏之外再加哪一个最值得，按整齐程度排好。
+ * 只用玩家看得见的时机换宏：某个技能好了、放出某个技能之后、有某个 Buff 的时候。
  */
-export const 分段 = (技能: string[], 时间: number[]): 分段方案[] => {
-  const 可用 = [...new Set(技能)].filter((项) => 技能.filter((另) => 另 === 项).length >= 3)
-  const 记号列 = 可用.flatMap((甲, i) => [[甲], ...可用.slice(i + 1).map((乙) => [甲, 乙])])
-  const 表 = new Map<string, 分段方案>()
+export const 规划换宏 = (
+  样本: 决策样本[],
+  说明: 心法说明,
+  条件可用: (文本: string) => boolean,
+  已有: 换宏块[],
+): 换宏计划[] => {
+  const 决策 = 样本.filter((项) => 项.目标)
+  if (决策.length < 10) return []
+  const 技能 = 决策.map((项) => 项.目标!)
+  const 总帧 = 决策[决策.length - 1].状态.时间 - 决策[0].状态.时间
+  const 用到 = [...new Set(技能)]
 
-  /** 种：每个小节归哪种，-1 = 起手 */
-  const 收下 = (列: 小节[], 种: number[]) => {
-    const 每技能 = 列.flatMap((项, i) => 项.技能.map(() => 种[i]))
-    const 种类 = [...new Set(种.filter((项) => 项 >= 0))]
-    const 有起手 = 种[0] < 0
-    if (种类.length + (有起手 ? 1 : 0) < 2) return
-    const 爆发 = 种类.length > 1 ? 找爆发(技能, 每技能, 种类) : undefined
-    const 其余 = 种类.filter((项) => 项 !== 爆发)
-    const 次序 = [...(有起手 ? [-1] : []), ...(爆发 === undefined ? [] : [爆发]), ...其余]
-    const 名称 = 次序.map((项) => {
-      if (项 < 0) return '起手宏'
-      if (项 === 爆发) return '爆发宏'
-      const 名 = 爆发 === undefined ? '循环宏' : '持续宏'
-      return 其余.length > 1 ? `${名} ${其余.indexOf(项) + 1}` : 名
+  const 评 = (块列: 换宏块[]) => {
+    const 规则 = 块列.flatMap((项, i) => 项.规则(i + 1, 0))
+    // 同一个技能不能又当进又当出
+    const 去向 = new Map<string, number>()
+    for (const 项 of 规则) {
+      if (!项.技能) continue
+      if ((去向.get(项.技能) ?? 项.键) !== 项.键) return undefined
+      去向.set(项.技能, 项.键)
+    }
+    const 走 = 建走键(规则, 0, 说明)
+    const 键 = 决策.map(({ 状态, 目标 }) => {
+      const 现 = 走.看(状态)
+      走.放(目标!)
+      return 现
     })
-    const 段: 按键段[] = []
-    let 段首 = 0
-    列.forEach(({ 到, 技能: 小节技能 }, i) => {
-      const 键 = 次序.indexOf(种[i])
-      const 直到 = 小节技能[小节技能.length - 1]
-      if (段[段.length - 1]?.键 === 键) 段.pop()
-      else 段首 = 到 - 小节技能.length
-      const 遍 = 技能.slice(段首, 到).filter((项) => 项 === 直到).length
-      段.push({ 键, 次数: 不限次数, 直到, 遍 })
-    })
-    const 末 = 段.pop()!
-    段.push({ 键: 末.键, 次数: 不限次数 })
-    if (段.length < 2 || (时间[时间.length - 1] - 时间[0]) / 段.length < 最短段帧) return
-    // 每多一个宏、每多切一次，都要多记一点东西；数到四次以上才换的很容易数错
-    const 难数 = 段.reduce((和, 项) => 和 + Math.max(0, (项.遍 ?? 1) - 4), 0)
-    const 乱 = 算乱(技能, 每技能) + 12 * 次序.length + 2 * 段.length + 2 * 难数
-    const 标识 = JSON.stringify(段)
-    if (!表.has(标识) || 乱 < 表.get(标识)!.乱) 表.set(标识, { 名称, 段, 乱 })
+    const 换 = 键.filter((项, i) => i && 项 !== 键[i - 1]).length
+    if (总帧 / (换 + 1) < 最短段帧) return undefined
+    for (let 号 = 0; 号 <= 块列.length; 号++) {
+      const 次 = 键.filter((项, i) => 项 === 号 && 项 !== 键[i - 1]).length
+      const 占 = 键.filter((项) => 项 === 号).length / 键.length
+      // 只进去过一次，或者几乎不用、几乎一直在用的，不值得单独一个宏
+      if (次 < 2 || 占 < 0.05 || 占 > 0.9) return undefined
+    }
+    const 分组 = 键.map((项, i) => 项 * 100 + 决策[i].体态)
+    const 乱 = 算乱(技能, 分组) + 12 * 块列.length + 0.5 * 换
+    return { 名称: ['循环宏', ...块列.map((项) => 项.名称)], 规则, 乱, 键 }
+  }
+  const 能评 = (块列: 换宏块[]) => {
+    try {
+      return 评(块列)
+    } catch {
+      // 宏里写不出的条件
+      return undefined
+    }
   }
 
-  for (const 记号 of 记号列) {
-    const 列 = 切小节(技能, 记号)
-    for (const 门槛 of [0.15, 0.3, 0.45])
-      for (let 起手节 = 0; 起手节 <= 4 && 列.length >= 起手节 + 3; 起手节++) {
-        if (起手节 && 时间[列[起手节 - 1].到 - 1] - 时间[0] > 起手上限帧) break
-        const 种 = 归类(列.slice(起手节), 门槛)
-        if (种) 收下(列, [...列.slice(0, 起手节).map(() => -1), ...种])
-      }
+  const 块列: 换宏块[] = []
+  for (const 甲 of 用到) {
+    const 次 = 技能.filter((项) => 项 === 甲).length
+    if (次 < 2 || 总帧 / 次 < 长间隔帧) continue
+    for (const 乙 of 用到) {
+      if (乙 === 甲) continue
+      for (const 等好 of [true, false])
+        块列.push({
+          名称: `爆发宏·${甲}`,
+          规则: (键, 循环键) => [
+            ...(等好 ? [{ 键, 条件: `skill_notin_cd:${甲}` }] : []),
+            { 键, 技能: 甲 },
+            { 键: 循环键, 技能: 乙 },
+          ],
+        })
+    }
   }
-  return [...表.values()].sort((左, 右) => 左.乱 - 右.乱)
+  for (const [字头, 类] of [
+    ['buff:', '自身增益'],
+    ['tbuff:', '目标增益'],
+  ] as const) {
+    const 名单 = new Set(决策.flatMap(({ 状态 }) => Object.keys(状态[类])))
+    for (const 名 of 名单)
+      if (条件可用(字头 + 名))
+        块列.push({ 名称: `${名}期间宏`, 规则: (键) => [{ 键, 条件: 字头 + 名 }] })
+  }
+
+  const 见过 = new Set<string>()
+  const 同名 = new Map<string, number>()
+  return 块列
+    .filter((项) => 已有.every((另) => 另.名称 !== 项.名称))
+    .flatMap((项) => {
+      const 全 = [...已有, 项]
+      const 计划 = 能评(全)
+      return 计划 ? [{ ...计划, 块列: 全 }] : []
+    })
+    .sort((左, 右) => 左.乱 - 右.乱)
+    .filter(({ 键, 名称 }) => {
+      // 效果一样的只留一个，同一个技能的最多留两种
+      const 标识 = 键.join()
+      const 名 = 名称[名称.length - 1]
+      if (见过.has(标识) || (同名.get(名) ?? 0) >= 2) return false
+      见过.add(标识)
+      同名.set(名, (同名.get(名) ?? 0) + 1)
+      return true
+    })
+    .slice(0, 12)
 }

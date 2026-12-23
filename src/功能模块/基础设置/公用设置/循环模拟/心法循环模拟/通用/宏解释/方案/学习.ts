@@ -404,19 +404,6 @@ export const 创建学习器 = (
     return 宏
   }
 
-  /** 宏对目标循环里每个技能的把握：放对得 1 分，等待时抢放要扣分 */
-  const 逐技能命中 = (宏: 宏) => {
-    const 命中 = new Float64Array(目标.技能.length)
-    样本.forEach(({ 序号, 归 }, i) => {
-      if (归) return
-      const 行 = 宏.find(({ 位 }) => (位[i >> 5] >>> (i & 31)) & 1)
-      if (!行 || 序号 >= 命中.length) return
-      if (行.技能 === 答案[i]) 命中[序号]++
-      else if (答案[i] < 0) 命中[序号] -= 权重[i]
-    })
-    return 命中
-  }
-
   const 导出 = (宏: 宏) =>
     宏
       .map((项) => {
@@ -501,7 +488,7 @@ export const 创建学习器 = (
     变异,
     排名,
     取技能池,
-    逐技能命中,
+    名称可用,
     导出,
     抽,
   }
