@@ -424,6 +424,51 @@ export const 创建学习器 = (
     return 宏
   }
 
+  /** 每个时刻会放哪个技能，一个技能一份位图 */
+  const 各放 = (宏: 宏) => {
+    const 表 = 技能表.map(() => new Uint32Array(格数))
+    const 剩 = new Uint32Array(格数).fill(-1)
+    for (const { 技能, 位 } of 宏)
+      for (let i = 0; i < 格数; i++) {
+        表[技能][i] |= 剩[i] & 位[i]
+        剩[i] &= ~位[i]
+      }
+    return 表
+  }
+  const 真看缓存 = new Map<string, boolean>()
+  /** 有没有哪个指定的条件真起作用：去掉这个条件、或去掉这一行，放的技能都会变 */
+  const 真看 = (宏: 宏, 标识: string, 是它: (条件: string) => boolean) => {
+    if (!宏.some((行) => 行.原子.some((序) => 是它(原子表[序].文本)))) return false
+    const 键 = 标识 + 导出(宏)
+    const 存 = 真看缓存.get(键)
+    if (存 !== undefined) return 存
+    const 原放 = 各放(宏)
+    const 不同 = (另: 宏) => {
+      const 新放 = 各放(另)
+      let 数 = 0
+      新放.forEach((位, 技能) => {
+        for (let i = 0; i < 格数; i++) 数 += 数位(位[i] & ~原放[技能][i])
+      })
+      // 去掉一行后有些时刻干脆没技能可放，也算变了
+      原放.forEach((位, 技能) => {
+        const 新位 = 新放[技能]
+        for (let i = 0; i < 格数; i++) 数 += 数位(位[i] & ~新位[i])
+      })
+      return 数 >= 2
+    }
+    const 有用 = 宏.some((行, 序) =>
+      行.原子.some(
+        (原, 第) =>
+          是它(原子表[原].文本) &&
+          不同(宏.filter((_, i) => i !== 序)) &&
+          不同(宏.map((项, i) => (i === 序 ? 减条件(项, 第) : 项))),
+      ),
+    )
+    if (真看缓存.size > 5000) 真看缓存.clear()
+    真看缓存.set(键, 有用)
+    return 有用
+  }
+
   /** 在最上面加一行「有这个条件就放这个技能」，放不下就去掉最下面的 */
   const 垫顶 = (原: 宏, 技能名称: string, 条件: string): 宏 | undefined => {
     const 技能 = 技能表.indexOf(技能名称)
@@ -498,6 +543,7 @@ export const 创建学习器 = (
     读玩家宏,
     垫底,
     垫顶,
+    真看,
     去技能,
     学,
     推导,

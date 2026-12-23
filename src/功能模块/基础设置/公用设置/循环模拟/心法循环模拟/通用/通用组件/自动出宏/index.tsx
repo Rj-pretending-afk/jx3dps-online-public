@@ -96,7 +96,12 @@ const 条件说法 = (条件: string) =>
         项.match(
           /^(t?)(nobuff|bufftime|buff|last_skill|skill_notin_cd)[:=]([^<>=]+)([<>=]?)(.*)$/,
         ) ?? []
-      if (!类) return 项
+      if (!类) {
+        const [, 充能, 数名, 符, 数] = 项.match(/^(skill_energy:)?([^<>=]+)([<>=])(.*)$/) ?? []
+        if (!数名) return 项
+        const 量 = 符 === '<' ? `少于 ${数}` : 符 === '>' ? `多于 ${数}` : `是 ${数}`
+        return 充能 ? `「${数名}」可用次数${量}` : `${数名}${量}`
+      }
       const 谁 = 目标 ? '目标' : '自己'
       const 数 = 比 === '<' ? `少于 ${值}` : 比 === '>' ? `多于 ${值}` : 值
       if (类 === 'last_skill') return `刚放完「${名}」`
