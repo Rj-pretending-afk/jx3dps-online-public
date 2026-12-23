@@ -24,6 +24,7 @@ import { 曲线数据点 } from '../战斗曲线弹窗/use战斗曲线'
 import 循环草稿 from '../循环草稿'
 import 循环历史 from '../循环历史'
 import 不推迟标记 from '../不推迟技能'
+import 技能Buff查看 from '../Buff查看'
 import { use不推迟技能 } from '../不推迟技能/存储'
 import { RedoOutlined, ThunderboltOutlined, UndoOutlined } from '@ant-design/icons'
 import 异步内容 from '@/功能模块/功能说明/异步内容'
@@ -132,6 +133,7 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
   use后台面板('出宏:' + 心法数据.名称, 出宏展示, 打开出宏)
   use后台面板('优化:' + 心法数据.名称, 优化展示, () => 设置优化展示(true))
   const [不推迟设置中, 设置不推迟设置中] = useState(false)
+  const [Buff查看中, 设置Buff查看中] = useState(false)
   const { 列表: 不推迟列表 } = use不推迟技能(心法数据.名称)
   const 工具区域编号 = useId()
 
@@ -412,7 +414,10 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
           <Button
             size='small'
             type={不推迟设置中 ? 'primary' : 'default'}
-            onClick={() => 设置不推迟设置中(!不推迟设置中)}
+            onClick={() => {
+              设置Buff查看中(false)
+              设置不推迟设置中(!不推迟设置中)
+            }}
           >
             {不推迟设置中
               ? '完成标记'
@@ -424,6 +429,26 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
           技能基础数据={模拟信息.技能基础数据}
           设置中={不推迟设置中}
           设置设置中={设置不推迟设置中}
+        />
+        <Tooltip title='点下方技能按钮，看它放出来会给哪些 Buff、持续几秒（只看不加）。平时按住 Shift 点技能也可以'>
+          <Button
+            size='small'
+            type={Buff查看中 ? 'primary' : 'default'}
+            onClick={() => {
+              设置不推迟设置中(false)
+              设置Buff查看中(!Buff查看中)
+            }}
+          >
+            {Buff查看中 ? '完成查看' : '查Buff'}
+          </Button>
+        </Tooltip>
+        <技能Buff查看
+          心法={心法数据.名称}
+          技能基础数据={模拟信息.技能基础数据}
+          模拟信息={模拟信息}
+          cycle={cycle}
+          查看中={Buff查看中}
+          设置查看中={设置Buff查看中}
         />
         <Tooltip title='照着当前循环自动写 1 键、2 键、伪一键和多段宏，并算出各自的 DPS'>
           <Button

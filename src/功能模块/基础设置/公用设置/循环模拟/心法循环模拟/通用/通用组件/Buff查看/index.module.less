@@ -1,0 +1,121 @@
+.卡片 {
+  position: fixed;
+  z-index: 2100;
+  width: 320px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff;
+  color: rgba(0, 0, 0, 0.85);
+  font-size: 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+
+  img {
+    width: 20px;
+    height: 20px;
+    border-radius: 3px;
+  }
+}
+
+.标题 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 600;
+
+  img {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+.关闭 {
+  margin-left: auto;
+  color: rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.说明 {
+  margin-bottom: 6px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.加载,
+.空,
+.错误 {
+  padding: 6px 0;
+}
+
+.错误 {
+  color: #cf1322;
+}
+
+.分组 {
+  margin-top: 4px;
+}
+
+.分组标题 {
+  margin-bottom: 2px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.行 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.无图标 {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  background: #f0f0f0;
+}
+
+.名称 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.类型 {
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 11px;
+}
+
+.获得 {
+  background: #f6ffed;
+  color: #389e0d;
+}
+
+.刷新 {
+  background: #e6f4ff;
+  color: #0958d9;
+}
+
+.消耗 {
+  background: #fff1f0;
+  color: #cf1322;
+}
+
+.数值 {
+  min-width: 72px;
+  text-align: right;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+:global {
+  .cycle-buff-picking .cycle-add-btn-wrap {
+    outline: 2px dashed #1677ff;
+    outline-offset: 2px;
+    border-radius: 6px;
+    cursor: help;
+  }
+}

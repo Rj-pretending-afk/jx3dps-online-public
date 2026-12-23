@@ -3,33 +3,13 @@ import { createPortal } from 'react-dom'
 import { Button } from 'antd'
 import { use不推迟技能 } from './存储'
 import styles from './index.module.less'
+import { 技能按钮选择器 as 按钮选择器, 技能按钮点击区, 找按钮容器, 解析技能名 } from '../技能栏DOM'
 
 /**
- * 下方技能栏的「不推迟」标记。
- * 各心法的技能按钮都渲染 <img class="cycle-add-btn"> 和 .cycle-add-btn-text，
- * 这里按 DOM 给按钮加标记、在设置模式下拦截点击，不需要改 23 个心法各自的按钮组件。
+ * 下方技能栏的「不推迟」标记：按 DOM 给按钮加标记、在设置模式下拦截点击（见 技能栏DOM）。
  */
-const 按钮选择器 = 'img.cycle-add-btn'
 const 标记类 = 'cycle-no-delay-marked'
 const 设置中类 = 'cycle-no-delay-picking'
-
-const 找按钮容器 = (起点: Element | null) => {
-  let 节点 = 起点 as HTMLElement | null
-  for (let i = 0; i < 6 && 节点; i++) {
-    if (节点.querySelector?.('.cycle-add-btn-text') && 节点.querySelector?.(按钮选择器)) return 节点
-    节点 = 节点.parentElement
-  }
-  return null
-}
-
-const 解析技能名 = (容器: HTMLElement, 技能基础数据: any[] | undefined) => {
-  const 文本 = 容器.querySelector('.cycle-add-btn-text')?.textContent?.trim() || ''
-  if (!文本) return ''
-  const 技能 =
-    技能基础数据?.find((项) => 项?.技能名称 === 文本) ||
-    技能基础数据?.find((项) => (项?.技能原始名称 || 项?.技能名称) === 文本)
-  return 技能?.技能名称 || 文本
-}
 
 interface 不推迟标记属性 {
   心法: string
@@ -72,7 +52,7 @@ export default function 不推迟标记({ 心法, 技能基础数据, 设置中,
     document.body.classList.add(设置中类)
     const 点击 = (事件: MouseEvent) => {
       const 目标 = 事件.target as HTMLElement | null
-      if (!目标?.closest?.('.cycle-add-btn-wrap, .cycle-add-btn-text, ' + 按钮选择器)) return
+      if (!目标?.closest?.(技能按钮点击区)) return
       const 容器 = 找按钮容器(目标)
       if (!容器) return
       事件.preventDefault()

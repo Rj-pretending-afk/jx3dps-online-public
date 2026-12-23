@@ -22,6 +22,19 @@ const 提取释放时间 = (战斗日志: any[] | undefined) => {
 }
 
 /**
+ * 在 Worker 内加载某心法的数据与模拟器，返回模拟器的原始结果（Buff 列表、当前时间等），
+ * 不检查是否成功，由调用方判断 循环执行结果。
+ */
+export const 准备心法原始模拟 = async (心法: string) => {
+  const 加载 = 模拟器加载表[心法]
+  if (!加载) throw new Error('该心法暂不支持后台模拟：' + 心法)
+  const 数据 = await 初始化心法数据(心法, false)
+  const [模拟模块] = await 加载()
+  return (参数: Record<string, any>): any =>
+    在指定心法数据下执行(数据, () => 模拟模块.default(参数))
+}
+
+/**
  * 在 Worker 内加载某心法的数据与模拟器，返回可重复调用的「单次模拟」函数。
  * 批量合并循环与循环优化共用，保证两边的模拟口径一致。
  */
