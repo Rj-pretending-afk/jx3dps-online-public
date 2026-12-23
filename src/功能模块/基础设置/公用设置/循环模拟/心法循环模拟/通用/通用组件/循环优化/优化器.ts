@@ -1,6 +1,8 @@
 import type { 单次模拟结果 } from '../批量合并循环/单次模拟'
 import { 创建随机, 生成邻居 } from './搜索'
 import { 技能名 } from './推迟检测'
+import { 调整到时长, 逐个释放时间 } from './时长调整'
+import type { 时长调整信息 } from './时长调整'
 import type { 邻域配置 } from './搜索'
 import type { 候选, 优化线程回复, 优化线程请求, 优化结果, 优化进度 } from './类型'
 
@@ -25,6 +27,8 @@ export interface 循环优化选项 {
   /** 不允许候选循环比原循环短超过这么多秒（防止靠删技能缩短战斗来抬秒伤）；undefined 表示不限制 */
   最多缩短秒?: number
   种子?: number
+  /** 目标战斗时长（秒）：起始循环长了就截断、短了就重复后面的循环段补上；不填按当前循环 */
+  目标秒?: number
   signal: AbortSignal
   进度?: (进度: 优化进度, 最佳: 候选) => void
 }
@@ -77,7 +81,13 @@ const 启动线程池 = async (选项: 循环优化选项) => {
 
 export const 更好 = (甲: 候选, 乙: 候选) => 甲.秒伤 > 乙.秒伤
 
-const 评估一次 = (线: Worker, 编号: number, 序列: number[], 推迟?: { 上限?: number }) =>
+const 评估一次 = (
+  线: Worker,
+  编号: number,
+  序列: number[],
+  推迟?: { 上限?: number },
+  记录时间?: boolean,
+) =>
   new Promise<Extract<优化线程回复, { 类型: '结果' }>>((resolve, reject) => {
     线.onmessage = ({ data }: MessageEvent<优化线程回复>) => {
       if (data.类型 === '结果' && data.编号 === 编号) resolve(data)
@@ -89,6 +99,7 @@ const 评估一次 = (线: Worker, 编号: number, 序列: number[], 推迟?: { 
       序列,
       检查推迟: !!推迟,
       推迟上限: 推迟?.上限,
+      记录时间,
     }
     线.postMessage(请求)
   })
@@ -139,13 +150,54 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
   }
 
   try {
-    // 先在 Worker 里模拟一次当前循环，作为基准
+    // 设了战斗时长：先把起始循环截断或重复到那个时长
+    let 初始序列 = 选项.初始序列
+    let 时长调整: 时长调整信息 | undefined
+    if (选项.目标秒 && 选项.目标秒 > 0) {
+      // 简单的线程借还：几个起点可以同时在不同线程上算
+      const 空闲 = [...线程]
+      const 排队: ((线: Worker) => void)[] = []
+      const 借 = () =>
+        空闲.length ? Promise.resolve(空闲.pop()!) : new Promise<Worker>((r) => 排队.push(r))
+      const 还 = (线: Worker) => {
+        const 下一个 = 排队.shift()
+        if (下一个) 下一个(线)
+        else 空闲.push(线)
+      }
+      const 调整 = await 可中止(
+        调整到时长(初始序列, 选项.词表, 选项.目标秒, async (序列) => {
+          signal.throwIfAborted()
+          const 线 = await 借()
+          let 回复: Awaited<ReturnType<typeof 评估一次>>
+          try {
+            回复 = await 评估一次(线, 编号++, 序列, undefined, true)
+          } finally {
+            还(线)
+          }
+          if (!回复.结果) return {}
+          const 秒伤 = 评分(回复.结果)
+          return {
+            结果: 回复.结果,
+            秒伤,
+            时间: 逐个释放时间(
+              序列.map((词) => 选项.词表[词]),
+              回复.结果.释放时间,
+            ),
+          }
+        }),
+        signal,
+      )
+      初始序列 = 调整.序列
+      时长调整 = 调整.信息
+    }
+
+    // 先在 Worker 里模拟一次起始循环，作为基准
     const 检查推迟 = !!选项.不推迟?.length
     const 基准回复 = await 可中止(
-      评估一次(线程[0], 编号++, 选项.初始序列, 检查推迟 ? {} : undefined),
+      评估一次(线程[0], 编号++, 初始序列, 检查推迟 ? {} : undefined),
       signal,
     )
-    const 基准 = 打分(选项.初始序列, 基准回复)
+    const 基准 = 打分(初始序列, 基准回复)
     if (!基准)
       throw new Error(基准回复.错误 ? `当前循环模拟异常：${基准回复.错误}` : '当前循环没有有效秒伤')
     有效++
@@ -159,7 +211,7 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
       for (const 词 of 序列) if (不推迟集.has(词名[词])) 数[词名[词]] = (数[词名[词]] || 0) + 1
       return 数
     }
-    const 基准不推迟数 = 数不推迟(选项.初始序列)
+    const 基准不推迟数 = 数不推迟(初始序列)
     const 保留不推迟 = (序列: number[]) => {
       if (!不推迟集.size) return true
       const 数 = 数不推迟(序列)
@@ -215,7 +267,8 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
       return undefined
     }
 
-    const 截止 = 开始 + 预算毫秒
+    // 搜索时间从准备好起始循环之后算（改战斗时长、检查推迟都要先模拟几次）
+    const 截止 = performance.now() + 预算毫秒
     const 工作 = async (线: Worker) => {
       while (!signal.aborted && performance.now() < 截止) {
         const 子 = 挑选候选()
@@ -252,7 +305,7 @@ export const 运行循环优化 = async (选项: 循环优化选项): Promise<�
 
     const 进度 = 当前进度()
     选项.进度?.(进度, 最佳)
-    return { ...进度, 基准, 最佳, 已取消: signal.aborted }
+    return { ...进度, 基准, 最佳, 时长调整, 已取消: signal.aborted }
   } finally {
     signal.removeEventListener('abort', 中止)
     终止全部()

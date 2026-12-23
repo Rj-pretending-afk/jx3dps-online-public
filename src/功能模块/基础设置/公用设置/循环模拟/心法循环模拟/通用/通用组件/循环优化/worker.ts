@@ -30,7 +30,10 @@ self.onmessage = async ({ data }: MessageEvent<优化线程请求>) => {
   try {
     const 检查推迟 = 不推迟.size > 0 && !!data.检查推迟
     const 序列文本 = data.序列.map((索引) => 词表[索引])
-    const 结果 = 模拟({ ...基础参数, 测试循环: 序列文本 }, { 记录释放时间: 检查推迟 })
+    const 结果 = 模拟(
+      { ...基础参数, 测试循环: 序列文本 },
+      { 记录释放时间: 检查推迟 || !!data.记录时间 },
+    )
     let 推迟: ReturnType<typeof 统计推迟> | undefined
     if (检查推迟) {
       推迟 = 统计推迟({
@@ -42,7 +45,7 @@ self.onmessage = async ({ data }: MessageEvent<优化线程请求>) => {
         可编辑: (位置) => 可编辑词.has(data.序列[位置]),
         上限: data.推迟上限,
       })
-      delete 结果.释放时间
+      if (!data.记录时间) delete 结果.释放时间
     }
     回复({
       类型: '结果',

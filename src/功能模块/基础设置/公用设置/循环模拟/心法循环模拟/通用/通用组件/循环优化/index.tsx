@@ -12,7 +12,7 @@ import {
   Tooltip,
   message,
 } from 'antd'
-import { 延迟设定 } from '@/数据/常量'
+import { 延迟设定, 每秒郭氏帧 } from '@/数据/常量'
 import { 移除后台任务 } from '@/组件/后台计算/状态'
 import { use心法数据 } from '@/心法模块/心法上下文'
 import CycleSimulatorContext from '../../../../context'
@@ -101,6 +101,9 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
   }
   const [允许改动, 设置允许改动] = useState<改动类型[]>(全部改动)
   const [保持时长, 设置保持时长] = useState(true)
+  const 当前战斗秒 = (模拟信息?.当前时间 || 0) / 每秒郭氏帧
+  const [改时长, 设置改时长] = useState(false)
+  const [目标秒, 设置目标秒] = useState<number>(() => Math.round(当前战斗秒) || 300)
   const { 列表: 不推迟全部, 切换: 切换不推迟 } = use不推迟技能(心法.名称)
   const { 取: 取最大延迟, 设: 设最大延迟 } = use不推迟上限(心法.名称)
   const [遵守不推迟, 设置遵守不推迟] = useState(true)
@@ -170,6 +173,7 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
           : undefined,
         线程数: 取线程数(设置.线程数),
         最多缩短秒: 保持时长 ? 1 : undefined,
+        目标秒: 改时长 && 目标秒 > 0 ? 目标秒 : undefined,
       },
       时间预算,
       起始键: 循环内容键(cycle),
@@ -180,15 +184,17 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
   const 差异 = useMemo(() => (结果 ? 计算差异(结果.基准.序列, 结果.最佳.序列) : []), [结果])
   const 片段 = useMemo(() => 差异片段(差异), [差异])
   const 有提升 = !!结果 && 更好(结果.最佳, 结果.基准)
+  // 改过战斗时长的，即使没找到更高的，也可以把调整后的循环放回去
+  const 可应用 = 有提升 || !!结果?.时长调整
   const 检查了推迟 = !!结果?.检查推迟
   const 循环已变化 = !!结果 && 结果.起始键 !== 循环内容键(cycle)
   const 基准偏差 =
-    结果 && 模拟DPS结果?.秒伤 && !循环已变化
+    结果 && 模拟DPS结果?.秒伤 && !循环已变化 && !结果.时长调整
       ? Math.abs(百分比(结果.基准.秒伤, 模拟DPS结果.秒伤))
       : 0
 
   const 应用 = () => {
-    if (!结果 || !有提升) return
+    if (!结果 || !可应用) return
     // 词条目保存的是原循环里的技能对象（含额外信息），直接拼回去
     setCycle(结果.最佳.序列.map((词) => 结果.词条目[词]))
     message.success(
@@ -274,6 +280,29 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
                 label: <Tooltip title={改动说明[类型]}>{类型}</Tooltip>,
               }))}
             />
+          </div>
+          <div className={styles.设置项}>
+            <Tooltip title='设一个战斗时长：比当前循环短就从那个时间截断；比当前循环长就把后面的循环段（不含起手）一遍遍接上补够，会试几个不同的起点，挑秒伤最高的，再在这个长度上优化。'>
+              <Checkbox
+                checked={改时长}
+                disabled={运行中}
+                onChange={(e) => 设置改时长(e.target.checked)}
+              >
+                战斗时长改成
+              </Checkbox>
+            </Tooltip>
+            <InputNumber
+              size='small'
+              min={10}
+              max={1800}
+              step={30}
+              value={目标秒}
+              disabled={运行中 || !改时长}
+              onChange={(值) => 值 && 设置目标秒(Number(值))}
+              addonAfter='秒'
+              style={{ width: 120 }}
+            />
+            <span className={styles.说明}>当前循环 {当前战斗秒.toFixed(1)} 秒</span>
           </div>
           <div className={styles.设置项}>
             <Tooltip title='删技能会让战斗变短，秒伤看起来更高但打的总量变少。勾选后，比原循环短 1 秒以上的结果不算数。'>
@@ -393,8 +422,22 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
                 message='模拟器里现在的循环和优化时的不同，应用会覆盖它（仍可撤销）。'
               />
             )}
+            {结果.时长调整 ? (
+              <Alert
+                type='info'
+                showIcon
+                message={
+                  结果.时长调整.方式 === '截断'
+                    ? `按设定的战斗时长，把当前循环（${结果.时长调整.原秒.toFixed(1)} 秒、${结果.时长调整.原技能数} 个技能）截到 ${结果.时长调整.新秒.toFixed(1)} 秒（${结果.时长调整.新技能数} 个技能）再优化。下面的「当前秒伤」是截断后的。`
+                    : `按设定的战斗时长，把当前循环（${结果.时长调整.原秒.toFixed(1)} 秒、${结果.时长调整.原技能数} 个技能）从第 ${结果.时长调整.重复起点} 个技能起的那段一遍遍接上，补到 ${结果.时长调整.新秒.toFixed(1)} 秒（${结果.时长调整.新技能数} 个技能）再优化。下面的「当前秒伤」是补长后的。`
+                }
+              />
+            ) : null}
             <Space size='large' wrap>
-              <Statistic title='当前秒伤' value={结果.基准.秒伤} />
+              <Statistic
+                title={结果.时长调整 ? '调整时长后秒伤' : '当前秒伤'}
+                value={结果.基准.秒伤}
+              />
               <Statistic
                 title='优化后秒伤'
                 value={结果.最佳.秒伤}
@@ -435,30 +478,45 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
                 记录={结果.最佳.推迟记录}
               />
             ) : null}
-            {有提升 ? (
+            {可应用 ? (
               <>
-                <div className={styles.标题}>
-                  改动（删 {差异.filter((项) => 项.类型 === '删').length} / 增{' '}
-                  {差异.filter((项) => 项.类型 === '增').length}）
-                </div>
-                <div className={styles.差异}>
-                  {片段.map((段, i) => (
-                    <div key={i} className={styles.片段}>
-                      <span className={styles.位置}>第 {段.起始} 个起</span>
-                      {段.项.map((项, k) => (
-                        <span
-                          key={k}
-                          className={
-                            项.类型 === '增' ? styles.增 : 项.类型 === '删' ? styles.删 : styles.同
-                          }
-                        >
-                          {项.类型 === '增' ? '+' : 项.类型 === '删' ? '−' : ''}
-                          {显示词(项.词)}
-                        </span>
+                {!有提升 ? (
+                  <Alert
+                    type='info'
+                    showIcon
+                    message='在这个时长上没有找到秒伤更高的改法，可以直接应用调整时长后的循环。'
+                  />
+                ) : null}
+                {有提升 ? (
+                  <>
+                    <div className={styles.标题}>
+                      改动（删 {差异.filter((项) => 项.类型 === '删').length} / 增{' '}
+                      {差异.filter((项) => 项.类型 === '增').length}）
+                    </div>
+                    <div className={styles.差异}>
+                      {片段.map((段, i) => (
+                        <div key={i} className={styles.片段}>
+                          <span className={styles.位置}>第 {段.起始} 个起</span>
+                          {段.项.map((项, k) => (
+                            <span
+                              key={k}
+                              className={
+                                项.类型 === '增'
+                                  ? styles.增
+                                  : 项.类型 === '删'
+                                    ? styles.删
+                                    : styles.同
+                              }
+                            >
+                              {项.类型 === '增' ? '+' : 项.类型 === '删' ? '−' : ''}
+                              {显示词(项.词)}
+                            </span>
+                          ))}
+                        </div>
                       ))}
                     </div>
-                  ))}
-                </div>
+                  </>
+                ) : null}
                 <Space>
                   <Button type='primary' onClick={应用}>
                     应用到循环

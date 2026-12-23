@@ -1,5 +1,6 @@
 import type { 单次模拟结果 } from '../批量合并循环/单次模拟'
 import type { 推迟记录 } from './推迟检测'
+import type { 时长调整信息 } from './时长调整'
 
 export type 优化线程请求 =
   | {
@@ -14,7 +15,15 @@ export type 优化线程请求 =
       /** 可编辑（会参与对调检查）的词下标 */
       可编辑?: number[]
     }
-  | { 类型: '评估'; 编号: number; 序列: number[]; 检查推迟?: boolean; 推迟上限?: number }
+  | {
+      类型: '评估'
+      编号: number
+      序列: number[]
+      检查推迟?: boolean
+      推迟上限?: number
+      /** 回复里带上每个技能的释放时间 */
+      记录时间?: boolean
+    }
 
 export type 优化线程回复 =
   | { 类型: '就绪' }
@@ -70,6 +79,8 @@ export interface 优化进度 {
 export interface 优化结果 extends 优化进度 {
   基准: 候选
   最佳: 候选
+  /** 按设定的战斗时长截断 / 重复过起始循环 */
+  时长调整?: 时长调整信息
   /** 被用户取消（仍返回取消前的最佳结果） */
   已取消: boolean
 }
