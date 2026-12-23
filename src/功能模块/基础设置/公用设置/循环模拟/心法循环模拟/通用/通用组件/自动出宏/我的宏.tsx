@@ -169,10 +169,12 @@ export default function 我的宏({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在模拟参数更新后重打一次
   }, [参数文本])
   const 缺浮空 = 心法 === '凌海诀' && !起手Buff配置?.浮游天地
+  const 奇穴: string[] = 请求.参数.奇穴 ?? []
   const 浮空起手 = () => {
     待重打.current = true
     const 浮空: typeof 起手Buff配置 = { ...起手Buff配置 }
-    for (const 名称 of ['游仙', '浮游天地', '抟空'])
+    // 游仙和抟空要点了奇穴，浮游时才会有
+    for (const 名称 of ['浮游天地', ...['游仙', '抟空'].filter((项) => 奇穴.includes(项))])
       // 开打前 1 秒刚浮空
       浮空[名称] ??= { 名称, 类型: '自身', 层数: 1, 获得时间: -16 }
     更新起手Buff配置(浮空)
@@ -278,6 +280,9 @@ export default function 我的宏({
                   {缺浮空
                     ? '现在是从地面、没有浮空的状态开打的。'
                     : '请检查这一行的条件，或者开打前的「起手Buff」。'}
+                  {心法 === '凌海诀' &&
+                    !奇穴.includes('抟空') &&
+                    '当前奇穴没点抟空，浮游后的海运南冥不给梦悠，起手很难叠出风驰。'}
                   {缺浮空 && (
                     <Button size='small' type='link' onClick={浮空起手}>
                       加上浮空起手再打一遍
@@ -285,6 +290,10 @@ export default function 我的宏({
                   )}
                 </div>
               )}
+              <div>
+                按模拟器里的奇穴打：{奇穴.join('、')}
+                。导入循环会换成那条循环的奇穴，要改请点「奇穴」。
+              </div>
               <div>腰坠这类宏里没有的技能不会自动加，要的话放进去后自己补。</div>
             </>
           }
