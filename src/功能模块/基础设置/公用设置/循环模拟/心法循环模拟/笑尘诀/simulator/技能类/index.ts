@@ -1,6 +1,7 @@
 import 坚冰 from './坚冰'
 import 祭湘君 from './祭湘君'
 import 苍龙戾天 from './苍龙戾天'
+import 潜龙勿用 from './潜龙勿用'
 import 亢龙有悔 from './亢龙有悔'
 import 天隼击 from './天隼击'
 import 恶狗拦路 from './恶狗拦路'
@@ -30,6 +31,7 @@ export default {
   坚冰,
   祭湘君,
   苍龙戾天,
+  潜龙勿用,
   亢龙有悔,
   天隼击,
   恶狗拦路,

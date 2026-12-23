@@ -1,6 +1,7 @@
 import type 坚冰 from './技能类/坚冰'
 import type 祭湘君 from './技能类/祭湘君'
 import type 苍龙戾天 from './技能类/苍龙戾天'
+import type 潜龙勿用 from './技能类/潜龙勿用'
 import type 亢龙有悔 from './技能类/亢龙有悔'
 import type 天隼击 from './技能类/天隼击'
 import type 恶狗拦路 from './技能类/恶狗拦路'
@@ -157,6 +158,7 @@ export interface 技能类实例集合 {
   坚冰?: 坚冰
   祭湘君?: 祭湘君
   苍龙戾天?: 苍龙戾天
+  潜龙勿用?: 潜龙勿用
   亢龙有悔?: 亢龙有悔
   天隼击?: 天隼击
   恶狗拦路?: 恶狗拦路
