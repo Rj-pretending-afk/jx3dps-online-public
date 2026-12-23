@@ -1,30 +1,34 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import {
   Alert,
   Button,
   Checkbox,
   Drawer,
+  InputNumber,
+  Popconfirm,
   Progress,
   Segmented,
+  Select,
   Space,
   Tag,
   Tooltip,
   message,
 } from 'antd'
-import { useStore } from 'react-redux'
+import { useSelector } from 'react-redux'
 import type { RootState } from '@/store'
 import { use心法数据 } from '@/心法模块/心法上下文'
 import CycleSimulatorContext from '../../../../context'
 import { 循环内容键 } from '../../../../use撤销循环'
 import { 生成实际技能序列 } from '../../通用函数'
 import { 创建宏存储 } from '../../宏解释/工具/配置存储'
-import { 运行方案 } from '../../宏解释/方案/运行方案'
-import type { 方案进展 } from '../../宏解释/方案/运行方案'
+import { 收敛轮数, 已达标 } from '../../宏解释/方案/运行方案'
+import type { 任务状态, 方案记录, 结束原因 } from '../../宏解释/方案/运行方案'
 import { 循环技能名 } from '../../宏解释/方案/分工'
 import { 宏字数上限 } from '../../宏解释/方案/类型'
 import type { 插入说明, 方案类型, 方案结果 } from '../../宏解释/方案/类型'
-import { 创建出宏存储 } from './存储'
-import type { 出宏设置 } from './存储'
+import { 开始出宏, 停止出宏, 时长文字, 取记录存储, 订阅出宏, 读取出宏 } from './出宏任务'
+import { 创建设置存储 } from './存储'
+import type { 出宏档案, 出宏设置 } from './存储'
 import 分工设置, { 取有效辅助宏 } from './分工设置'
 import styles from './index.module.less'
 
@@ -40,9 +44,29 @@ const 类型表: { 类型: 方案类型; 名称: string; 说明: string }[] = [
 ]
 const 时间选项 = [
   { label: '1 分钟', value: 60 },
-  { label: '2 分钟', value: 120 },
   { label: '5 分钟', value: 300 },
+  { label: '15 分钟', value: 900 },
+  { label: '30 分钟', value: 1800 },
+  { label: '不限时', value: 0 },
 ]
+const 结束文字: Record<结束原因, string> = {
+  达标: '已经不低于当前循环的 DPS，不用再算',
+  到时: '时间到了，还可以接着算',
+  收敛: `连续 ${收敛轮数} 轮没有更好的，先停了`,
+  停止: '手动停止，还可以接着算',
+  失败: '',
+}
+/** 短指纹，用来认出「同一条循环、同一套配装和设置」 */
+const 指纹 = (文本: string) => {
+  let 甲 = 0xdeadbeef
+  let 乙 = 0x41c6ce57
+  for (let i = 0; i < 文本.length; i++) {
+    const 码 = 文本.charCodeAt(i)
+    甲 = Math.imul(甲 ^ 码, 2654435761)
+    乙 = Math.imul(乙 ^ 码, 1597334677)
+  }
+  return (甲 >>> 0).toString(36) + (乙 >>> 0).toString(36)
+}
 const 线程数 = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1))
 const 圈号 = ['①', '②', '③', '④', '⑤', '⑥']
 
@@ -114,39 +138,28 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
   const 上下文 = useContext(CycleSimulatorContext)
   const { cycle } = 上下文
   const 心法 = use心法数据()
-  const store = useStore<RootState>()
+  const 数据 = useSelector((state: RootState) => state.data)
   const 宏存储 = useMemo(() => 创建宏存储(心法.名称), [心法.名称])
 
-  const 出宏存储 = useMemo(() => 创建出宏存储(心法.名称), [心法.名称])
-  const [初始] = useState(() => 出宏存储.读取())
-
-  const [设置, 设置设置] = useState<出宏设置>(初始.设置)
+  const 设置存储 = useMemo(() => 创建设置存储(心法.名称), [心法.名称])
+  const [设置, 设置设置] = useState<出宏设置>(() => 设置存储.读取().设置)
   const { 类型: 选中, 预算秒, 宏间调息, 用未核对增益 } = 设置
   const 更改 = (新: Partial<出宏设置>) => 设置设置((旧) => ({ ...旧, ...新 }))
-  const [运行中, 设置运行中] = useState(false)
-  const [进展, 设置进展] = useState<Partial<Record<方案类型, 方案进展>>>(初始.进展)
   const [看对照, 设置看对照] = useState<Partial<Record<方案类型, boolean>>>({})
-  const [起始键, 设置起始键] = useState(初始.循环键)
-  const [起始设置键, 设置起始设置键] = useState(初始.设置键)
-  const [错误, 设置错误] = useState('')
-  const 控制器 = useRef<AbortController>()
+  const [查看键, 设置查看键] = useState<string>()
 
-  useEffect(() => () => 控制器.current?.abort(), [])
+  const 记录存储 = 取记录存储(心法.名称)
+  const 档案列 = useSyncExternalStore(记录存储.订阅, 记录存储.读取)
+  const { 运行, 错误 } = useSyncExternalStore(订阅出宏, () => 读取出宏(心法.名称))
+  const 运行中 = !!运行
 
-  // 设置和算完的结果都留着，关掉面板或刷新页面也不丢
   useEffect(() => {
-    if (运行中) return
     try {
-      出宏存储.保存({
-        设置,
-        进展: Object.fromEntries(Object.entries(进展).filter(([, 项]) => 项?.结果 || 项?.错误)),
-        循环键: 起始键,
-        设置键: 起始设置键,
-      })
+      设置存储.保存({ 设置 })
     } catch {
       // 存不下就只保留在当前页面
     }
-  }, [出宏存储, 设置, 进展, 起始键, 起始设置键, 运行中])
+  }, [设置存储, 设置])
 
   const 技能列 = useMemo(() => 循环技能名(生成实际技能序列(cycle ?? [])), [cycle])
   const 辅助宏 = 取有效辅助宏(设置, 技能列)
@@ -155,52 +168,103 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
 
   const 可运行 = !!模拟信息?.模拟参数 && cycle?.length >= 2 && 模拟信息?.循环执行结果 !== '异常'
 
-  const 开始 = async () => {
-    if (运行中 || !可运行 || !选中.length) return
-    const 当前 = new AbortController()
-    控制器.current = 当前
-    设置错误('')
-    设置运行中(true)
-    设置起始键(循环内容键(cycle))
-    设置起始设置键(设置键)
-    const 类型列 = 类型表.map((项) => 项.类型).filter((类型) => 选中.includes(类型))
-    设置进展(Object.fromEntries(类型列.map((类型) => [类型, { 比例: 0, 说明: '准备中' }])))
-    try {
-      const { 测试循环: _忽略, ...参数 } = 模拟信息.模拟参数
-      await 运行方案({
-        请求: structuredClone({
-          心法: 心法.名称,
-          参数,
-          循环: 生成实际技能序列(cycle),
-          状态: { data: store.getState().data },
-          评分: {
-            奇穴数据: 上下文.奇穴信息,
-            秘籍信息: 上下文.秘籍信息,
-            增益启用: 上下文.增益启用,
-          },
-          宏间调息,
-          用未核对增益,
-          手打技能,
-          辅助宏,
-          预算毫秒: 预算秒 * 1000,
-        }),
-        类型列,
-        线程数,
-        signal: 当前.signal,
-        更新: (类型, 新) => {
-          if (控制器.current === 当前) 设置进展((旧) => ({ ...旧, [类型]: 新 }))
-        },
-      })
-    } catch (异常) {
-      if (!当前.signal.aborted) 设置错误(异常 instanceof Error ? 异常.message : '生成失败')
-    } finally {
-      if (控制器.current === 当前) 设置运行中(false)
+  // 影响 DPS 的东西都算进指纹：参数、奇穴秘籍、装备、增益
+  const 请求 = useMemo(() => {
+    if (!可运行) return undefined
+    const { 测试循环: _忽略, ...参数 } = 模拟信息.模拟参数
+    return {
+      心法: 心法.名称,
+      参数,
+      循环: 生成实际技能序列(cycle),
+      评分: {
+        奇穴数据: 上下文.奇穴信息,
+        秘籍信息: 上下文.秘籍信息,
+        增益启用: 上下文.增益启用,
+      },
     }
+  }, [
+    可运行,
+    模拟信息?.模拟参数,
+    心法.名称,
+    cycle,
+    上下文.奇穴信息,
+    上下文.秘籍信息,
+    上下文.增益启用,
+  ])
+  const 当前键 = useMemo(
+    () =>
+      请求
+        ? 指纹(
+            JSON.stringify([
+              请求,
+              设置键,
+              数据.装备信息,
+              数据.角色基础属性,
+              数据.增益数据,
+              数据.当前输出计算目标名称,
+              数据.特殊配置,
+            ]),
+          )
+        : '',
+    [请求, 设置键, 数据],
+  )
+  const 有档 = 档案列.some((项) => 项.键 === 当前键)
+  const 显示键 =
+    (查看键 && 档案列.some((项) => 项.键 === 查看键) ? 查看键 : undefined) ??
+    运行?.键 ??
+    (有档 ? 当前键 : 档案列[0]?.键)
+  const 显示档案 = 档案列.find((项) => 项.键 === 显示键)
+  const 显示运行 = 运行?.键 === 显示键 ? 运行 : undefined
+
+  const 开始 = () => {
+    if (运行中 || !请求 || !选中.length) return
+    设置查看键(undefined)
+    void 开始出宏({
+      请求: structuredClone({
+        ...请求,
+        状态: { data: 数据 },
+        宏间调息,
+        用未核对增益,
+        手打技能,
+        辅助宏,
+      }),
+      档案: {
+        键: 当前键,
+        循环键: 循环内容键(cycle),
+        设置键,
+        循环: structuredClone(
+          cycle.map(({ 技能名称, 额外信息 }) => ({ 技能名称, 额外信息: 额外信息 || undefined })),
+        ),
+      },
+      类型列: 类型表.map((项) => 项.类型).filter((类型) => 选中.includes(类型)),
+      限时秒: 预算秒,
+      线程数,
+    })
   }
 
-  const 取消 = () => {
-    控制器.current?.abort()
-    设置运行中(false)
+  const 放回循环 = (档案: 出宏档案) => {
+    const 新: typeof cycle = []
+    for (const { 技能名称, 额外信息 } of 档案.循环) {
+      const 基础 = 模拟信息?.技能基础数据?.find(
+        (项: { 技能名称?: string }) => 项.技能名称 === 技能名称,
+      )
+      if (!基础) {
+        message.error(`当前心法找不到技能「${技能名称}」，没有放回`)
+        return
+      }
+      新.push({ ...基础, 额外信息 })
+    }
+    上下文.setCycle(新)
+    message.success('已放回这条循环，可按 Ctrl+Z 撤销')
+  }
+
+  const 删记录 = (键: string) => {
+    try {
+      记录存储.保存(记录存储.读取().filter((项) => 项.键 !== 键))
+      设置查看键(undefined)
+    } catch (异常) {
+      message.error(异常 instanceof Error ? 异常.message : '删除失败')
+    }
   }
 
   const 存入宏栏 = (类型名: string, 结果: 方案结果) => {
@@ -229,11 +293,67 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
     }
   }
 
+  /** 正在算的用实时状态，其余用存下来的记录 */
+  const 取态 = (类型: 方案类型) => {
+    const 取 = (位: '主' | '对照'): { 记录?: 方案记录; 态?: 任务状态 } => {
+      const 态 = 显示运行?.各[类型]?.[位]
+      return { 记录: 态?.记录 ?? 显示档案?.各[类型]?.[位], 态 }
+    }
+    return { 主: 取('主'), 对照: 取('对照') }
+  }
+
+  const 渲染进度 = (记录?: 方案记录, 态?: 任务状态, 前缀 = '') => {
+    if (!记录 || (!态 && !记录.轮次) || 记录.结束 === '失败') return null
+    const 在算 = !!态?.计算中
+    const 限时 = 显示运行?.限时秒
+    return (
+      <div className={styles.进度}>
+        {在算 && !!限时 && (
+          <Progress
+            percent={Math.min(99, Math.round((态!.本次秒 / 限时) * 100))}
+            status='active'
+            size='small'
+          />
+        )}
+        <span className={styles.说明}>
+          {前缀}
+          {在算
+            ? [
+                态!.说明,
+                态!.眼下秒伤 ? `这轮最好 ${态!.眼下秒伤}` : '',
+                !限时 && 态!.无提升 ? `连续 ${态!.无提升}/${收敛轮数} 轮没有提升` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ') + ' · '
+            : 记录.结束 && 结束文字[记录.结束]
+              ? 结束文字[记录.结束] + ' · '
+              : ''}
+          共算 {记录.轮次} 轮，{时长文字(记录.用时秒)}
+          {记录.提升.length > 1 && (
+            <Tooltip
+              title={记录.提升.map((项) => (
+                <div key={项.时刻}>
+                  {new Date(项.时刻).toLocaleString('zh-CN', { hour12: false })}　{项.秒伤}
+                </div>
+              ))}
+            >
+              <span>
+                {' '}
+                · 提升 {记录.提升.length - 1} 次（{记录.提升[0].秒伤} →{' '}
+                {记录.提升[记录.提升.length - 1].秒伤}）
+              </span>
+            </Tooltip>
+          )}
+        </span>
+      </div>
+    )
+  }
+
   const 渲染结果 = (名称: string, 结果: 方案结果) => {
     if (!结果.成立)
       return <Alert type='error' showIcon message='无法生成' description={结果.原因} />
     const 变化 = 变化文字(结果)
-    const 一键 = 进展.一键?.结果
+    const 一键 = 取态('一键').主.记录?.最好
     const 需手动 = 结果.跳过技能.filter((技能) => 技能 !== '触发橙武')
     const 白加键 = ['二键', '多段'].includes(结果.类型) && 一键?.成立 && 一键.秒伤 >= 结果.秒伤
     return (
@@ -346,16 +466,46 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
     )
   }
 
-  const 有结果 = Object.keys(进展).length > 0
-  const 设置已变化 = 有结果 && !!起始设置键 && 起始设置键 !== 设置键
-  const 循环已变化 = 有结果 && !!起始键 && 起始键 !== 循环内容键(cycle)
+  const 循环已变化 = !!显示档案 && 显示档案.循环键 !== 循环内容键(cycle)
+  const 其他已变化 = !!显示档案 && !循环已变化 && !!当前键 && 显示键 !== 当前键
+  const 当前档案 = 档案列.find((项) => 项.键 === 当前键)
+  /** 追平了，或者这个心法根本出不了这种宏 */
+  const 算到头 = (记录?: 方案记录) =>
+    已达标(记录?.最好) || (记录?.结束 === '失败' && 记录.最好?.试算次数 === 0)
+  const 全部达标 =
+    选中.some((类型) => 已达标(当前档案?.各[类型]?.主?.最好)) &&
+    选中.every((类型) => {
+      const 项 = 当前档案?.各[类型]
+      return 算到头(项?.主) && (!项?.对照 || 算到头(项.对照))
+    })
+  const 档案名 = (项: 出宏档案) => {
+    const 最高 = Math.max(
+      0,
+      ...Object.values(项.各).flatMap((各) =>
+        [各?.主?.最好, 各?.对照?.最好].map((结果) => (结果?.成立 ? 结果.秒伤 : 0)),
+      ),
+    )
+    const 时间 = new Date(项.更新时间).toLocaleString('zh-CN', {
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+    return `${时间} · ${项.循环.length} 个技能 · ${最高 ? `最好 ${最高}` : '还没有能用的宏'}${项.键 === 当前键 ? '（当前循环）' : ''}`
+  }
 
   return (
     <Drawer
       title='按当前循环出宏'
+      extra={
+        <Button size='small' onClick={onClose}>
+          缩小
+        </Button>
+      }
       open={open}
       width='min(760px, 100vw)'
-      // 不盖住后面的页面，点别处也不关；关掉只是收起，计算和结果都还在
+      // 不盖住后面的页面，点别处也不关；收起后计算照常进行，由悬浮窗显示进度
       mask={false}
       keyboard={false}
       onClose={onClose}
@@ -365,7 +515,7 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
           type='info'
           showIcon
           message='照着当前循环自动写宏，再用模拟器把宏从头打一遍，和当前循环比 DPS。'
-          description={`每个宏不超过 ${宏字数上限} 字，只用宏规则里有的条件。结果是限定时间内找到的最好写法，时间越长通常越好。`}
+          description={`每个宏不超过 ${宏字数上限} 字，只用宏规则里有的条件。同一条循环再算会接着上次最好的宏往上找，更差的自动丢掉。某种宏追平当前循环的 DPS 就停，其余的继续。`}
         />
         <Space wrap>
           <Checkbox.Group
@@ -379,13 +529,30 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
           />
         </Space>
         <Space wrap>
-          <span>计算时间</span>
+          <Tooltip
+            title={`每种宏各算这么久。不限时会一直算，直到追平当前循环，或连续 ${收敛轮数} 轮没有提升`}
+          >
+            <span>计算时间</span>
+          </Tooltip>
           <Segmented
             size='small'
             options={时间选项}
             value={预算秒}
             disabled={运行中}
             onChange={(值) => 更改({ 预算秒: Number(值) })}
+          />
+          <InputNumber
+            size='small'
+            min={1}
+            max={1440}
+            precision={0}
+            disabled={运行中}
+            aria-label='自己填计算时间'
+            placeholder='自己填'
+            suffix='分钟'
+            className={styles.分钟}
+            value={预算秒 ? 预算秒 / 60 : null}
+            onChange={(值) => 值 && 更改({ 预算秒: 值 * 60 })}
           />
           <Tooltip title='换到另一个宏时，要等 1 秒公共调息才能放技能（伪一键宏换动作条时也算）'>
             <Checkbox
@@ -409,72 +576,98 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
         <分工设置 设置={设置} 更改={更改} 技能列={技能列} disabled={运行中} />
         <Space>
           {运行中 ? (
-            <Button danger onClick={取消}>
-              取消
+            <Button danger onClick={() => 停止出宏(心法.名称)}>
+              停止
             </Button>
           ) : (
-            <Button type='primary' disabled={!可运行 || !选中.length} onClick={开始}>
-              {有结果 ? '重新生成' : '开始生成'}
+            <Button type='primary' disabled={!可运行 || !选中.length || 全部达标} onClick={开始}>
+              {全部达标 ? '已经追平，不用再算' : 有档 ? '接着算' : '开始生成'}
             </Button>
           )}
           <span className={styles.说明}>
-            {可运行 ? `当前循环 ${cycle.length} 个技能` : '需要一条能正常模拟的循环'}
+            {运行中
+              ? '停止时，算完的轮次会留下'
+              : 可运行
+                ? `当前循环 ${cycle.length} 个技能`
+                : '需要一条能正常模拟的循环'}
           </span>
         </Space>
         {错误 && <Alert type='error' showIcon message={错误} />}
-        {循环已变化 && (
-          <Alert type='warning' showIcon message='循环已经改过，下面的宏对应的是改动前的循环。' />
+        {档案列.length > 0 && (
+          <div className={styles.分工行}>
+            <span className={styles.分工名}>计算记录</span>
+            <Select
+              size='small'
+              className={styles.选择}
+              aria-label='计算记录'
+              value={显示档案?.键}
+              placeholder='选一条以前的记录'
+              options={档案列.map((项) => ({ value: 项.键, label: 档案名(项) }))}
+              onChange={(键) => 设置查看键(键)}
+            />
+            {显示档案 && 循环已变化 && (
+              <Button size='small' onClick={() => 放回循环(显示档案)}>
+                放回这条循环
+              </Button>
+            )}
+            {显示档案 && 显示键 !== 运行?.键 && (
+              <Popconfirm title='删掉这条记录？删了不能恢复' onConfirm={() => 删记录(显示档案.键)}>
+                <Button size='small' type='text' danger>
+                  删除
+                </Button>
+              </Popconfirm>
+            )}
+          </div>
         )}
-        {设置已变化 && !运行中 && (
-          <Alert type='warning' showIcon message='设置已经改过，重新生成后才会生效。' />
+        {循环已变化 && (
+          <Alert type='warning' showIcon message='下面的宏是另一条循环的，不是模拟器里现在这条。' />
+        )}
+        {其他已变化 && (
+          <Alert
+            type='warning'
+            showIcon
+            message='设置、配装或加速延迟改过，下面是改之前的结果；再算会另存一条记录。'
+          />
         )}
         {类型表.map(({ 类型, 名称, 说明 }) => {
-          const 项 = 进展[类型]
-          if (!项) return null
+          const { 主, 对照 } = 取态(类型)
+          if (!主.记录) return null
+          const 主结果 = 主.记录.最好
+          const 对照结果 = 对照.记录?.最好?.成立 ? 对照.记录.最好 : undefined
           return (
             <div key={类型} className={styles.卡片}>
               <div className={styles.标题}>
                 {名称}
                 <span className={styles.说明}>{说明}</span>
               </div>
-              {项.结果 ? (
-                <>
-                  {项.对照?.成立 && (
-                    <div className={styles.分工行}>
-                      <Segmented
-                        size='small'
-                        value={看对照[类型] ? '不带' : '带'}
-                        options={[
-                          {
-                            label: `带橙武宏 ${项.结果.成立 ? 项.结果.秒伤 : '无法生成'}`,
-                            value: '带',
-                          },
-                          { label: `不带橙武宏 ${项.对照.秒伤}`, value: '不带' },
-                        ]}
-                        onChange={(值) => 设置看对照((旧) => ({ ...旧, [类型]: 值 === '不带' }))}
-                      />
-                      {项.结果.成立 && 项.对照.秒伤 >= 项.结果.秒伤 && (
-                        <span className={styles.说明}>这次单独出橙武宏没有带来提升</span>
-                      )}
-                    </div>
-                  )}
-                  {渲染结果(名称, 看对照[类型] && 项.对照?.成立 ? 项.对照 : 项.结果)}
-                </>
-              ) : 项.错误 ? (
-                <Alert type='error' showIcon message='无法生成' description={项.错误} />
-              ) : (
-                <>
-                  <Progress
-                    percent={Math.round(项.比例 * 100)}
-                    status={运行中 ? 'active' : 'normal'}
+              {渲染进度(主.记录, 主.态, 对照.记录 ? '带橙武宏：' : '')}
+              {渲染进度(对照.记录, 对照.态, '不带橙武宏：')}
+              {对照结果 && (
+                <div className={styles.分工行}>
+                  <Segmented
                     size='small'
+                    value={看对照[类型] ? '不带' : '带'}
+                    options={[
+                      {
+                        label: `带橙武宏 ${主结果?.成立 ? 主结果.秒伤 : 主结果 ? '无法生成' : '还在算'}`,
+                        value: '带',
+                      },
+                      { label: `不带橙武宏 ${对照结果.秒伤}`, value: '不带' },
+                    ]}
+                    onChange={(值) => 设置看对照((旧) => ({ ...旧, [类型]: 值 === '不带' }))}
                   />
-                  <span className={styles.说明}>
-                    {运行中 ? 项.说明 : '已取消'}
-                    {项.秒伤 ? ` · 目前最好 ${项.秒伤}` : ''}
-                  </span>
-                </>
+                  {主结果?.成立 && 对照结果.秒伤 >= 主结果.秒伤 && (
+                    <span className={styles.说明}>目前单独出橙武宏没有带来提升</span>
+                  )}
+                </div>
               )}
+              {看对照[类型] && 对照结果 ? (
+                渲染结果(名称, 对照结果)
+              ) : 主结果 && (主结果.成立 || !主.态?.计算中) ? (
+                渲染结果(名称, 主结果)
+              ) : 主.记录.错误 && !主.态?.计算中 ? (
+                <Alert type='error' showIcon message='无法生成' description={主.记录.错误} />
+              ) : null}
             </div>
           )
         })}

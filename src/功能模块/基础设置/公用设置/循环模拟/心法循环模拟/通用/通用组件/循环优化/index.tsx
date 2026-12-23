@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useContext, useMemo, useState, useSyncExternalStore } from 'react'
 import {
   Alert,
   Button,
@@ -12,22 +12,21 @@ import {
   Tooltip,
   message,
 } from 'antd'
-import { useStore } from 'react-redux'
-import type { RootState } from '@/store'
 import { 延迟设定 } from '@/数据/常量'
-import { 创建循环秒伤评分器 } from '@/计算模块/计算函数'
+import { 移除后台任务 } from '@/组件/后台计算/状态'
 import { use心法数据 } from '@/心法模块/心法上下文'
 import CycleSimulatorContext from '../../../../context'
 import { 循环内容键 } from '../../../../use撤销循环'
 import { 生成实际技能序列 } from '../../通用函数'
 import type { 循环基础技能数据类型 } from '../../通用框架/类型定义/技能'
-import { 运行循环优化, 更好 } from './优化器'
+import { 更好 } from './优化器'
+import { 开始优化, 停止优化, 后台编号, 订阅优化, 读取优化 } from './优化任务'
 import { use不推迟技能 } from '../不推迟技能/存储'
 import { 推迟容差秒 } from './推迟检测'
 import type { 推迟记录 } from './推迟检测'
 import { 计算差异 } from './搜索'
 import type { 差异项 } from './搜索'
-import type { 优化进度, 优化结果, 改动 } from './类型'
+import type { 改动 } from './类型'
 import styles from './index.module.less'
 
 type 改动类型 = 改动['类型']
@@ -80,22 +79,20 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
   const 上下文 = useContext(CycleSimulatorContext)
   const { cycle, setCycle, 模拟DPS结果, 加速值, 网络延迟, 自定义延迟毫秒 } = 上下文
   const 心法 = use心法数据()
-  const store = useStore<RootState>()
 
-  const [时间预算, 设置时间预算] = useState(30)
+  const {
+    运行中,
+    进度,
+    结果,
+    错误,
+    时间预算: 上次预算,
+  } = useSyncExternalStore(订阅优化, () => 读取优化(心法.名称))
+  const [时间预算, 设置时间预算] = useState(上次预算)
   const [线程数, 设置线程数] = useState(默认线程数)
   const [允许改动, 设置允许改动] = useState<改动类型[]>(全部改动)
   const [保持时长, 设置保持时长] = useState(true)
   const { 列表: 不推迟全部, 切换: 切换不推迟 } = use不推迟技能(心法.名称)
   const [遵守不推迟, 设置遵守不推迟] = useState(true)
-  const [运行中, 设置运行中] = useState(false)
-  const [进度, 设置进度] = useState<优化进度>()
-  const [结果, 设置结果] = useState<优化结果 & { 起始键: string; 检查推迟: boolean }>()
-  const [错误, 设置错误] = useState('')
-  const 控制器 = useRef<AbortController>()
-
-  useEffect(() => () => 控制器.current?.abort(), [])
-
   // 词表：循环里出现过的每种「技能 + 额外信息」，序列用它的下标表示
   const { 词表, 词条目, 初始序列 } = useMemo(() => {
     const 文本列表 = 生成实际技能序列(cycle || [])
@@ -132,28 +129,20 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
 
   const 可运行 = !!模拟信息?.模拟参数 && 初始序列.length >= 2 && 模拟信息?.循环执行结果 !== '异常'
 
-  const 开始 = async () => {
+  const 开始 = () => {
     if (运行中 || !可运行) return
-    设置错误('')
-    设置结果(undefined)
-    设置进度(undefined)
-    const 当前控制器 = new AbortController()
-    控制器.current = 当前控制器
-    设置运行中(true)
-    const 起始键 = 循环内容键(cycle)
-    try {
-      // 模拟参数取自当前这次模拟，只替换技能序列；评分在主线程用同一份配装状态
-      const { 测试循环: _忽略, ...基础参数 } = 模拟信息.模拟参数
-      const 状态 = store.getState()
-      const 评分器 = 创建循环秒伤评分器({
+    // 模拟参数取自当前这次模拟，只替换技能序列
+    const { 测试循环: _忽略, ...基础参数 } = 模拟信息.模拟参数
+    const 可编辑 = new Set(
+      词条目.map((项, i) => (项?.技能名称 === '换行' ? -1 : i)).filter((i) => i >= 0),
+    )
+    void 开始优化({
+      评分: {
         奇穴数据: 上下文.奇穴信息,
         秘籍信息: 上下文.秘籍信息,
         增益启用: 上下文.增益启用,
-      })(undefined, () => 状态)
-      const 可编辑 = new Set(
-        词条目.map((项, i) => (项?.技能名称 === '换行' ? -1 : i)).filter((i) => i >= 0),
-      )
-      const 结果 = await 运行循环优化({
+      },
+      优化: {
         心法: 心法.名称,
         基础参数: structuredClone(基础参数),
         词表,
@@ -164,29 +153,14 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
           允许: Object.fromEntries(全部改动.map((类型) => [类型, 允许改动.includes(类型)])) as any,
           最远移动: 6,
         },
-        评分: (模拟) => 评分器(模拟.技能详情, 模拟.战斗时间),
         不推迟: 遵守不推迟 ? 生效不推迟 : undefined,
-        预算毫秒: 时间预算 * 1000,
         线程数,
         最多缩短秒: 保持时长 ? 1 : undefined,
-        signal: 当前控制器.signal,
-        进度: (当前) => 设置进度(当前),
-      })
-      if (控制器.current === 当前控制器)
-        设置结果({ ...结果, 起始键, 检查推迟: 遵守不推迟 && 生效不推迟.length > 0 })
-    } catch (异常) {
-      if (当前控制器.signal.aborted) return
-      设置错误(异常 instanceof Error ? 异常.message : '优化失败')
-    } finally {
-      if (控制器.current === 当前控制器) {
-        设置运行中(false)
-      }
-    }
-  }
-
-  const 取消 = () => {
-    控制器.current?.abort()
-    设置运行中(false)
+      },
+      时间预算,
+      起始键: 循环内容键(cycle),
+      词条目,
+    })
   }
 
   const 差异 = useMemo(() => (结果 ? 计算差异(结果.基准.序列, 结果.最佳.序列) : []), [结果])
@@ -202,17 +176,18 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
   const 应用 = () => {
     if (!结果 || !有提升) return
     // 词条目保存的是原循环里的技能对象（含额外信息），直接拼回去
-    setCycle(结果.最佳.序列.map((词) => 词条目[词]))
+    setCycle(结果.最佳.序列.map((词) => 结果.词条目[词]))
     message.success(
       `已应用优化结果：秒伤 ${结果.基准.秒伤} → ${结果.最佳.秒伤}${
         检查了推迟 ? `，推迟 ${结果.基准.推迟次数} → ${结果.最佳.推迟次数} 次` : ''
       }，可按 Ctrl+Z 撤销`,
     )
+    移除后台任务(后台编号(心法.名称))
     onClose()
   }
 
   const 显示词 = (词: number) => {
-    const 条目 = 词条目[词]
+    const 条目 = 结果?.词条目[词]
     const 额外 = 条目?.额外信息 ? JSON.stringify(条目.额外信息) : ''
     return (
       <Tooltip title={额外 ? `${条目?.技能名称} ${额外}` : undefined}>
@@ -233,17 +208,19 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
       open
       width='min(760px, 100vw)'
       maskClosable={!运行中}
-      onClose={() => {
-        取消()
-        onClose()
-      }}
+      onClose={onClose}
+      extra={
+        <Button size='small' onClick={onClose}>
+          缩小
+        </Button>
+      }
     >
       <div className={styles.容器}>
         <Alert
           type='info'
           showIcon
           message='在当前循环附近随机做小改动（交换、移动、插入、删除、替换），用模拟器算出秒伤，保留最好的几条继续改。'
-          description={`使用当前加速值 ${加速值}、延迟 ${延迟显示}、奇穴秘籍和增益。模拟失败（技能放不出、循环异常）的改动会被丢弃。结果是近似最优，时间越长通常越好；每次运行的随机路线不同。`}
+          description={`使用当前加速值 ${加速值}、延迟 ${延迟显示}、奇穴秘籍和增益。模拟失败（技能放不出、循环异常）的改动会被丢弃。缩小后计算照常进行，由悬浮窗显示进度。结果是近似最优，时间越长通常越好；每次运行的随机路线不同。`}
         />
         <div className={styles.设置}>
           <div className={styles.设置项}>
@@ -329,8 +306,8 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
         </div>
         <Space>
           {运行中 ? (
-            <Button danger onClick={取消}>
-              取消
+            <Button danger onClick={() => 停止优化(心法.名称)}>
+              停止
             </Button>
           ) : (
             <Tooltip title={可运行 ? undefined : '需要至少 2 个技能且当前循环能正常模拟'}>
@@ -380,7 +357,7 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
               <Alert
                 type='warning'
                 showIcon
-                message='优化开始后循环被改动过，应用会覆盖这些改动（仍可撤销）。'
+                message='模拟器里现在的循环和优化时的不同，应用会覆盖它（仍可撤销）。'
               />
             )}
             <Space size='large' wrap>
@@ -411,7 +388,7 @@ export default function 循环优化({ 模拟信息, onClose }: 循环优化属�
               />
             </Space>
             <div className={styles.说明}>
-              {结果.已取消 ? '已取消，' : ''}共模拟 {结果.已评估} 条（有效 {结果.有效}），用时{' '}
+              {结果.已取消 ? '提前停止，' : ''}共模拟 {结果.已评估} 条（有效 {结果.有效}），用时{' '}
               {(结果.用时毫秒 / 1000).toFixed(1)} 秒，{结果.速度.toFixed(1)} 条/秒，最佳结果刷新{' '}
               {结果.提升次数} 次。
             </div>

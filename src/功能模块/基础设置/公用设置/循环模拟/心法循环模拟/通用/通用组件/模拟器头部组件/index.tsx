@@ -27,6 +27,7 @@ import 不推迟标记 from '../不推迟技能'
 import { use不推迟技能 } from '../不推迟技能/存储'
 import { RedoOutlined, ThunderboltOutlined, UndoOutlined } from '@ant-design/icons'
 import 异步内容 from '@/功能模块/功能说明/异步内容'
+import { use后台面板 } from '@/组件/后台计算/状态'
 import type { 批量模拟配置 as 批量模拟配置类型 } from '../批量合并循环/类型'
 import { 转换快速导入循环, 快速导入循环类型 } from '../../通用函数'
 import { use心法数据 } from '@/心法模块/心法上下文'
@@ -122,8 +123,14 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
   const [批量合并展示, 设置批量合并展示] = useState(false)
   const [优化展示, 设置优化展示] = useState(false)
   const [出宏展示, 设置出宏展示] = useState(false)
-  /** 打开过一次就一直留着，收起面板时计算和结果都不丢 */
+  /** 打开过一次就一直留着，收起再展开时停在原来的位置 */
   const [出宏已开, 设置出宏已开] = useState(false)
+  const 打开出宏 = () => {
+    设置出宏已开(true)
+    设置出宏展示(true)
+  }
+  use后台面板('出宏:' + 心法数据.名称, 出宏展示, 打开出宏)
+  use后台面板('优化:' + 心法数据.名称, 优化展示, () => 设置优化展示(true))
   const [不推迟设置中, 设置不推迟设置中] = useState(false)
   const { 列表: 不推迟列表 } = use不推迟技能(心法数据.名称)
   const 工具区域编号 = useId()
@@ -422,10 +429,7 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
           <Button
             size='small'
             disabled={!模拟信息?.模拟参数 || cycle?.length < 2 || 模拟信息?.循环执行结果 === '异常'}
-            onClick={() => {
-              设置出宏已开(true)
-              设置出宏展示(true)
-            }}
+            onClick={打开出宏}
           >
             出宏
           </Button>

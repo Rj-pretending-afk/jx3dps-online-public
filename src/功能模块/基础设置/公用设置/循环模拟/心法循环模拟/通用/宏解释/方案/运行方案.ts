@@ -1,102 +1,220 @@
 import type { 方案回复, 方案类型, 方案结果, 方案请求 } from './类型'
 
-export interface 方案进展 {
-  比例: number
-  说明: string
-  秒伤?: number
-  结果?: 方案结果
-  /** 出了橙武宏时，另外找一套不带橙武宏的来比 */
-  对照?: 方案结果
+export type 结束原因 = '达标' | '到时' | '收敛' | '停止' | '失败'
+
+/** 一种宏的计算记录：只留最好的一份，比它差的旧宏都丢掉 */
+export interface 方案记录 {
+  最好?: 方案结果
+  /** 算过几轮（跨多次计算累计），也用来换随机起点 */
+  轮次: number
+  用时秒: number
+  /** 每次刷新最好成绩的时间和秒伤 */
+  提升: { 时刻: number; 秒伤: number }[]
+  结束?: 结束原因
   错误?: string
 }
 
+export interface 方案任务 {
+  类型: 方案类型
+  /** 出橙武宏时，另外找一套不带橙武宏的来比 */
+  对照: boolean
+  记录?: 方案记录
+}
+
+export interface 任务状态 {
+  记录: 方案记录
+  计算中: boolean
+  说明: string
+  /** 正在算的这轮里见过的最好秒伤，还没复核 */
+  眼下秒伤?: number
+  /** 这次计算里连续几轮没有提升 */
+  无提升: number
+  /** 这次计算花了多久 */
+  本次秒: number
+}
+
 interface 运行选项 {
-  请求: Omit<方案请求, '类型' | '种子'>
-  类型列: 方案类型[]
+  请求: Omit<方案请求, '类型' | '种子' | '起点' | '预算毫秒'>
+  任务列: 方案任务[]
+  /** 每种宏算多久；不填就一直算到没有提升 */
+  限时毫秒?: number
   线程数: number
   signal: AbortSignal
-  更新: (类型: 方案类型, 进展: 方案进展) => void
+  更新: (序: number, 状态: 任务状态) => void
 }
 
+const 首轮毫秒 = 60_000
+const 每轮毫秒 = 120_000
+/** 剩下的时间太短就不再开新一轮 */
+const 最短一轮毫秒 = 10_000
+/** 不限时的计算，连续这么多轮没有提升就停 */
+export const 收敛轮数 = 8
+
+/** 宏的秒伤已经不低于当前循环，没有必要再算 */
+export const 已达标 = (结果?: 方案结果) => !!结果?.成立 && 结果.秒伤 >= 结果.基准秒伤
+
+/** 计算器的数据变过之后，旧成绩就不能比了，一律换新的 */
 const 更好 = (新: 方案结果, 旧?: 方案结果) =>
-  !旧 || (新.成立 !== 旧.成立 ? 新.成立 : 新.秒伤 > 旧.秒伤)
+  !旧 || 新.基准秒伤 !== 旧.基准秒伤 || (新.成立 !== 旧.成立 ? 新.成立 : 新.秒伤 > 旧.秒伤)
 
-/** 每种宏各开几个线程，用不同的随机起点同时找，最后取最好的一份 */
-export const 运行方案 = async ({ 请求, 类型列, 线程数, signal, 更新 }: 运行选项) => {
-  const 要对照 = !!请求.辅助宏?.some((项) => 项.方式 === '橙武')
-  const 对照数 = 要对照 ? 1 : 0
-  const 搜索份 = Math.max(1, Math.min(3, Math.floor(线程数 / 类型列.length) - 对照数))
-  // 最后一份是对照
-  const 份数 = 搜索份 + 对照数
-  const 任务 = Array.from({ length: 份数 }, (_, 份) =>
-    类型列.map((类型) => ({ 类型, 种子: 份 * 1009 + 7 })),
-  ).flat()
-  const 汇总 = new Map(
-    类型列.map((类型) => [
-      类型,
-      { 比例: Array.from({ length: 份数 }, () => 0), 剩余: 份数, 秒伤: 0 } as {
-        比例: number[]
-        剩余: number
-        秒伤: number
-        最好?: 方案结果
-        对照?: 方案结果
-        错误?: string
-      },
-    ]),
-  )
-
-  const 执行 = (任务号: number) =>
-    new Promise<void>((resolve) => {
-      const { 类型, 种子 } = 任务[任务号]
-      const 份 = Math.floor(任务号 / 类型列.length)
-      const 总 = 汇总.get(类型)!
-      const 是对照 = 份 >= 搜索份
-      const 线程 = new Worker(new URL('./工作线程.ts', import.meta.url))
-      const 上报 = (说明: string) =>
-        更新(类型, {
-          比例: 总.比例.reduce((和, 项) => 和 + 项, 0) / 份数,
-          说明,
-          秒伤: 总.秒伤 || undefined,
-          结果: 总.剩余 ? undefined : 总.最好,
-          对照: 总.剩余 ? undefined : 总.对照,
-          错误: 总.剩余 || 总.最好 ? undefined : 总.错误,
-        })
-      const 结束 = () => {
-        线程.terminate()
-        signal.removeEventListener('abort', 结束)
-        resolve()
-      }
-      const 收尾 = () => {
-        总.比例[份] = 1
-        总.剩余--
-        上报('')
-        结束()
-      }
-      signal.addEventListener('abort', 结束, { once: true })
-      线程.onmessage = ({ data }: MessageEvent<方案回复>) => {
-        if (data.类型 === '进度') {
-          总.比例[份] = data.比例
-          if (!是对照) 总.秒伤 = Math.max(总.秒伤, data.秒伤 ?? 0)
-          上报(data.说明)
-          return
-        }
-        if (data.类型 === '失败') 总.错误 = data.错误
-        else if (是对照) 总.对照 = data.结果
-        else if (更好(data.结果, 总.最好)) 总.最好 = data.结果
-        收尾()
-      }
-      线程.onerror = (事件) => {
-        总.错误 = 事件.message || '计算线程异常'
-        收尾()
-      }
-      const 辅助宏 = 是对照 ? 请求.辅助宏?.filter((项) => 项.方式 !== '橙武') : 请求.辅助宏
-      线程.postMessage({ ...请求, 辅助宏, 类型, 种子 } satisfies 方案请求)
-    })
-
-  let 下个 = 0
-  await Promise.all(
-    Array.from({ length: Math.min(线程数, 任务.length) }, async () => {
-      while (下个 < 任务.length && !signal.aborted) await 执行(下个++)
-    }),
-  )
+interface 在跑线程 {
+  线程: Worker
+  续算: boolean
 }
+
+/**
+ * 几种宏分着用线程，一轮一轮地算：每轮要么接着最好的宏改，要么换随机起点重新找。
+ * 某种宏达到当前循环的秒伤就停，空出来的线程给其他宏。
+ */
+export const 运行方案 = ({ 请求, 任务列, 限时毫秒, 线程数, signal, 更新 }: 运行选项) =>
+  new Promise<void>((resolve) => {
+    const 限时 = 限时毫秒 ?? Infinity
+    const 项列 = 任务列.map((任务, 序) => ({
+      序,
+      任务,
+      记录: {
+        轮次: 0,
+        用时秒: 0,
+        提升: [],
+        ...任务.记录,
+        结束: undefined,
+        错误: undefined,
+      } as 方案记录,
+      在跑: new Set<在跑线程>(),
+      /** 已经开了几轮，用来换随机起点 */
+      开过: 任务.记录?.轮次 ?? 0,
+      上轮续算: false,
+      说明: '排队中',
+      眼下秒伤: 0,
+      无提升: 0,
+      失败数: 0,
+      累计毫秒: 0,
+      上次开工: 0,
+    }))
+    type 项 = (typeof 项列)[number]
+    let 收工 = false
+
+    const 本次毫秒 = (项: 项) => 项.累计毫秒 + (项.在跑.size ? performance.now() - 项.上次开工 : 0)
+    const 上报 = (项: 项) =>
+      更新(项.序, {
+        记录: { ...项.记录, 用时秒: 项.记录.用时秒 + 本次毫秒(项) / 1000 },
+        计算中: !项.记录.结束,
+        说明: 项.说明,
+        眼下秒伤: 项.眼下秒伤 || undefined,
+        无提升: 项.无提升,
+        本次秒: 本次毫秒(项) / 1000,
+      })
+    const 下线 = (项: 项, 个: 在跑线程) => {
+      const 已用 = 本次毫秒(项)
+      个.线程.terminate()
+      项.在跑.delete(个)
+      if (!项.在跑.size) 项.累计毫秒 = 已用
+    }
+    const 了结 = (项: 项, 原因: 结束原因) => {
+      if (项.记录.结束) return
+      for (const 个 of [...项.在跑]) 下线(项, 个)
+      项.记录.结束 = 原因
+      项.眼下秒伤 = 0
+      上报(项)
+    }
+
+    const 收下 = (项: 项, 结果: 方案结果) => {
+      const { 最好, 提升 } = 项.记录
+      if (!更好(结果, 最好)) {
+        项.无提升++
+        return
+      }
+      项.记录.最好 = 结果
+      项.无提升 = 0
+      if (结果.成立)
+        项.记录.提升 = [
+          ...(最好?.基准秒伤 === 结果.基准秒伤 ? 提升.slice(-19) : []),
+          { 时刻: Date.now(), 秒伤: 结果.秒伤 },
+        ]
+    }
+
+    const 开一轮 = (项: 项) => {
+      const 剩余 = 限时 - 本次毫秒(项)
+      const 起点 = 项.记录.最好?.成立 ? 项.记录.最好 : undefined
+      // 每种宏最多一个线程接着改，其余换起点重新找；只有一个线程时两种轮着来
+      const 续算 =
+        !!起点 && ![...项.在跑].some((个) => 个.续算) && (项.在跑.size > 0 || !项.上轮续算)
+      const 个: 在跑线程 = {
+        线程: new Worker(new URL('./工作线程.ts', import.meta.url)),
+        续算,
+      }
+      if (!项.在跑.size) 项.上次开工 = performance.now()
+      项.在跑.add(个)
+      项.上轮续算 = 续算
+      const 种子 = 项.开过++ * 1009 + 7
+      const 收尾 = (错误?: string, 结果?: 方案结果) => {
+        if (!项.在跑.has(个)) return
+        下线(项, 个)
+        项.记录.轮次++
+        if (!项.在跑.size) 项.眼下秒伤 = 0
+        if (结果) 收下(项, 结果)
+        else {
+          项.失败数++
+          项.记录.错误 = 错误
+        }
+        if (已达标(项.记录.最好)) 了结(项, '达标')
+        // 一次都没试算就有结论的，再算也一样；老是出错的也别再试
+        else if ((结果 && !结果.成立 && !结果.试算次数) || 项.失败数 >= 3) 了结(项, '失败')
+        else if (限时 === Infinity && 项.无提升 >= 收敛轮数) 了结(项, '收敛')
+        else 上报(项)
+        排班()
+      }
+      个.线程.onmessage = ({ data }: MessageEvent<方案回复>) => {
+        if (data.类型 === '进度') {
+          项.说明 = data.说明
+          项.眼下秒伤 = Math.max(项.眼下秒伤, data.秒伤 ?? 0)
+          上报(项)
+        } else if (data.类型 === '失败') 收尾(data.错误)
+        else 收尾(undefined, data.结果)
+      }
+      个.线程.onerror = (事件) => 收尾(事件.message || '计算线程异常')
+      个.线程.postMessage({
+        ...请求,
+        类型: 项.任务.类型,
+        辅助宏: 项.任务.对照 ? 请求.辅助宏?.filter((宏) => 宏.方式 !== '橙武') : 请求.辅助宏,
+        种子,
+        起点: 续算 ? 起点 : undefined,
+        // 头一轮短一点，早些看到能用的宏
+        预算毫秒: Math.min(剩余, 项.记录.轮次 ? 每轮毫秒 : 首轮毫秒),
+      } satisfies 方案请求)
+    }
+
+    const 还能开 = (项: 项) => !项.记录.结束 && 限时 - 本次毫秒(项) >= 最短一轮毫秒
+    const 排班 = () => {
+      if (收工) return
+      while (项列.reduce((和, 项) => 和 + 项.在跑.size, 0) < 线程数) {
+        const [下个] = 项列
+          .filter(还能开)
+          .sort((左, 右) => 左.在跑.size - 右.在跑.size || 左.累计毫秒 - 右.累计毫秒)
+        if (!下个) break
+        开一轮(下个)
+      }
+      for (const 项 of 项列) if (!项.在跑.size && !还能开(项)) 了结(项, '到时')
+      if (项列.every((项) => 项.记录.结束)) 完成()
+    }
+    const 停止 = () => {
+      for (const 项 of 项列) 了结(项, '停止')
+      完成()
+    }
+    const 完成 = () => {
+      if (收工) return
+      收工 = true
+      clearInterval(定时)
+      signal.removeEventListener('abort', 停止)
+      resolve()
+    }
+    const 定时 = setInterval(() => {
+      for (const 项 of 项列) if (项.在跑.size) 上报(项)
+    }, 1000)
+    signal.addEventListener('abort', 停止, { once: true })
+    for (const 项 of 项列) {
+      if (已达标(项.记录.最好)) 了结(项, '达标')
+      else 上报(项)
+    }
+    排班()
+  })

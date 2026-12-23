@@ -56,6 +56,8 @@ export interface 方案请求 {
   /** 不写进宏、由玩家自己按的技能 */
   手打技能?: string[]
   辅助宏?: 辅助宏设置[]
+  /** 上次最好的结果，接着它往上改 */
+  起点?: 方案结果
   预算毫秒: number
   种子?: number
 }
@@ -101,7 +103,15 @@ export interface 手打建议 {
   提升: number
 }
 
+/** 能还原成搜索起点的写法（含没按到的键） */
+export interface 方案存档 {
+  宏: string[]
+  段: 按键段[]
+  辅: string[]
+}
+
 export interface 方案结果 {
+  存档?: 方案存档
   手打: 手打结果[]
   辅助: 辅助宏结果[]
   建议: 手打建议[]

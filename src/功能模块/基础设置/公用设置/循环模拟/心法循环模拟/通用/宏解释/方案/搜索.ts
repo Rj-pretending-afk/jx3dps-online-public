@@ -240,6 +240,9 @@ export const 搜索方案 = async (
     }
   }
 
+  /** 秒伤已经不低于当前循环，不用再找了 */
+  const 达标 = () => !!最好 && !最好.结果.卡住 && 最好.结果.秒伤 >= 基准.秒伤
+
   const 完全一致 = () =>
     !!最好 &&
     !最好.结果.卡住 &&
@@ -354,7 +357,7 @@ export const 搜索方案 = async (
           项.当前分 = 项.顶分 = (await 评估(项.顶, 阶段)).分
         }
       const 止于 = 起 + (到 - 起) * 止
-      while (用时比例() < 止于 && !完全一致()) {
+      while (用时比例() < 止于 && !达标()) {
         for (const 项 of 岛) {
           const 新 = 改一处(项.当前)
           if (!新) continue
@@ -395,7 +398,28 @@ export const 搜索方案 = async (
   /** 一半照着循环学条件，一半从不带条件的优先级宏起步 */
   const 取起点宏 = (范围: number[], 轮: number) =>
     轮 % 2 ? 学习器.朴素(范围) : 学习器.学(范围, [], 12000, 2, 条件罚列[(轮 / 2) % 5])
-  if (体态列.length) {
+  const 读存档 = (): 套 | undefined => {
+    const 存档 = 请求.起点?.存档
+    const 宏 = 存档?.宏.map(学习器.导入)
+    const 辅 = 存档?.辅.map(学习器.导入)
+    if (!存档 || !宏 || !辅 || [...宏, ...辅].includes(undefined)) return undefined
+    if (宏.length !== (体态列.length || 宏.length) || 辅.length !== 辅助设置.length)
+      return undefined
+    return { 宏: 宏 as 宏[], 段: 存档.段, 辅: 辅 as 宏[] }
+  }
+  const 旧套 = 读存档()
+  if (旧套) {
+    // 接着上次最好的改：原样留一份，其余各先随便改几处再往上爬
+    const 阶段 = '接着上次最好的宏往上改'
+    await 评估(旧套, 阶段)
+    const 起点 = [旧套]
+    while (起点.length < 10) {
+      let 新 = 旧套
+      for (let 步 = 0; 步 < 起点.length; 步++) 新 = 改一处(新) ?? 新
+      起点.push(新)
+    }
+    await 爬(起点, 1, 阶段)
+  } else if (体态列.length) {
     const 起点 = Array.from({ length: 起点数 }, (_, 轮) => ({
       宏: 体态列.map((体态) =>
         取起点宏(
@@ -429,7 +453,7 @@ export const 搜索方案 = async (
       else {
         const 各键数: 已评估[] = []
         for (const 键数 of [3, 4, 5, 6]) {
-          if (完全一致() || 用时比例() > 0.5) break
+          if (达标() || 用时比例() > 0.5) break
           let 本: 已评估 | undefined
           for (const 套 of 加键(键数)) {
             const 项 = await 评估(套, `试 ${键数} 个宏`)
@@ -487,6 +511,15 @@ export const 搜索方案 = async (
     return 现
   }
   if (最好?.结果.技能.length) 最好 = await 精简(最好)
+
+  // 没找到比上次更好的，直接沿用上次复核过的结果
+  if (
+    旧套 &&
+    最好 &&
+    请求.起点?.基准秒伤 === 基准.秒伤 &&
+    JSON.stringify(转候选(最好)) === JSON.stringify(转候选(旧套))
+  )
+    return { ...请求.起点, 试算次数 }
 
   // ---------- 哪些技能改成手打更划算 ----------
   const 建议: 方案结果['建议'] = []
@@ -571,6 +604,11 @@ export const 搜索方案 = async (
   const 用到 = [...new Set(按法.map((项) => 项.键))]
   const 全部按键 = 转候选(最好!).按键
   return {
+    存档: {
+      宏: 最好!.宏.map((项) => 学习器.导出(项)),
+      段: 最好!.段,
+      辅: 取辅(最好!).map((项) => 学习器.导出(项)),
+    },
     类型: 请求.类型,
     成立: !原因,
     原因,

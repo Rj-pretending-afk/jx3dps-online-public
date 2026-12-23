@@ -287,5 +287,20 @@ export const 创建学习器 = (目标: 目标循环, 随机: () => number, 用�
   /** 从宏里拿掉某个技能的所有行 */
   const 去技能 = (宏: 宏, 技能: string) => 宏.filter((行) => 技能表[行.技能] !== 技能)
 
-  return { 垫底, 去技能, 学, 朴素, 减条件, 打分, 变异, 排名, 取技能池, 逐技能命中, 导出, 抽 }
+  /** 把导出的文本读回来；有认不出的条件或技能就不要了 */
+  const 导入 = (文本: string): 宏 | undefined => {
+    const 宏: 宏 = []
+    for (const 行 of 文本.split('\n').filter(Boolean)) {
+      const [, 条件, 名称] = 行.match(/^\/cast (?:(\S+) )?(\S+)$/) ?? []
+      const 技能 = 技能名.indexOf(名称)
+      const 原子 = (条件?.split(/[&|]/) ?? []).map((项) =>
+        原子表.findIndex(({ 文本 }) => 文本 === 项),
+      )
+      if (技能 < 0 || 原子.includes(-1)) return undefined
+      宏.push(建行(技能, 原子, (条件?.match(/[&|]/g) ?? []) as ('&' | '|')[]))
+    }
+    return 宏
+  }
+
+  return { 导入, 垫底, 去技能, 学, 朴素, 减条件, 打分, 变异, 排名, 取技能池, 逐技能命中, 导出, 抽 }
 }

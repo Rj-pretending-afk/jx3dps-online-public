@@ -10,6 +10,7 @@ import {
 } from 'react-router-dom'
 import 异步内容 from './功能模块/功能说明/异步内容'
 import FullLoading from './组件/FullLoading'
+import 后台计算悬浮窗 from './组件/后台计算/悬浮窗'
 import { 简写转心法名 } from './心法模块/模块工具/获取心法数据'
 import { 清理旧版本缓存 } from './工具函数/init/清理旧版本缓存'
 
@@ -69,6 +70,7 @@ if (isLocalBuild) {
               : '/',
       ]}
     >
+      <后台计算悬浮窗 />
       <Routes>
         <Route
           path='/guide-editor'
@@ -125,6 +127,7 @@ if (isLocalBuild) {
 } else {
   root.render(
     <BrowserRouter>
+      <后台计算悬浮窗 />
       <Routes>
         <Route
           path='/guide-editor'

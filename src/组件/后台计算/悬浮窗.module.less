@@ -1,0 +1,51 @@
+.窗 {
+  position: fixed;
+  // 要盖在全屏的循环模拟弹窗（1000）上面，但不挡提示和下拉菜单（1050 以上）
+  z-index: 1040;
+  box-sizing: border-box;
+  width: 280px;
+  max-width: calc(100vw - 16px);
+  overflow: hidden;
+  color: rgb(0 0 0 / 88%);
+  font-size: 13px;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+}
+
+.头 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 4px 12px;
+  font-weight: 600;
+  background: #f5f5f5;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+
+.任务 {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-top: 1px solid #eee;
+}
+
+.名称 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.说明 {
+  color: #888;
+  font-size: 12px;
+}
+
+.按钮 {
+  display: flex;
+  gap: 8px;
+}
