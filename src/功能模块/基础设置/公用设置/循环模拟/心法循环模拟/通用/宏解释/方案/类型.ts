@@ -20,8 +20,9 @@ export interface 方案按键 {
 export interface 按键段 {
   键: number
   次数: number
-  /** 放出这个技能后就换到下一段，不管放了几个 */
+  /** 放出这个技能后就换到下一段，不管放了几个；要放出「遍」次，默认 1 次 */
   直到?: string
+  遍?: number
 }
 
 /** 和主宏配合的额外宏：代替一部分按键，或者代替循环里的一段 */
@@ -87,6 +88,9 @@ export interface 方案按键结果 extends 方案按键 {
 
 export interface 按法说明 {
   键: number
+  /** 放出这个技能「遍」次后换；没有就按技能个数换 */
+  直到?: string
+  遍?: number
   技能: string[]
 }
 
@@ -121,8 +125,17 @@ export interface 手打建议 {
   提升: number
 }
 
+/** 一个宏放在哪个键上、哪个体态的动作条里 */
+export interface 宏位置 {
+  键: number
+  体态?: number
+}
+
 /** 能还原成搜索起点的写法（含没按到的键） */
 export interface 方案存档 {
+  /** 多段宏每个宏放在哪个键、哪个体态 */
+  位?: 宏位置[]
+  名称?: string[]
   宏: string[]
   段: 按键段[]
   辅: string[]
