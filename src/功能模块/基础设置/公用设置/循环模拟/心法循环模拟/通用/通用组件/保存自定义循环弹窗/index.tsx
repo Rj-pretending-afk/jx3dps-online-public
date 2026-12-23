@@ -16,6 +16,7 @@ import { 数据埋点 } from '@/工具函数/tools/log'
 import { 循环日志数据类型 } from '../../../../typs'
 import { 生成实际技能序列 } from '../../通用函数'
 import CycleSimulatorContext from '../../../../context'
+import { use最后模拟同步首页 } from './最后模拟'
 import './index.css'
 
 interface 保存自定义循环弹窗类型 {
@@ -66,6 +67,20 @@ function 保存自定义循环弹窗(props: 保存自定义循环弹窗类型) {
   const 保存任务 = useRef(0)
   const dispatch = useAppDispatch()
   const 自定义循环列表 = useAppSelector((state) => state.data.自定义循环列表)
+
+  // 首页按最后模拟的循环算 DPS（这个弹窗组件在每个心法的模拟器里都挂着）
+  use最后模拟同步首页({
+    技能序列,
+    奇穴信息,
+    秘籍信息,
+    加速值,
+    网络延迟,
+    起手Buff配置,
+    额外配置信息,
+    秒伤: 模拟DPS结果?.秒伤 || 0,
+    循环模拟,
+    获取计算循环数据,
+  })
 
   useEffect(() => {
     设置保存中(false)

@@ -26,6 +26,7 @@ import 循环历史 from '../循环历史'
 import 不推迟标记 from '../不推迟技能'
 import 技能Buff查看 from '../Buff查看'
 import { use不推迟技能 } from '../不推迟技能/存储'
+import { 最后模拟循环名, 读取跟随最后模拟, 保存跟随最后模拟 } from '../保存自定义循环弹窗/最后模拟'
 import { RedoOutlined, ThunderboltOutlined, UndoOutlined } from '@ant-design/icons'
 import 异步内容 from '@/功能模块/功能说明/异步内容'
 import { use后台面板 } from '@/组件/后台计算/状态'
@@ -134,6 +135,7 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
   use后台面板('优化:' + 心法数据.名称, 优化展示, () => 设置优化展示(true))
   const [不推迟设置中, 设置不推迟设置中] = useState(false)
   const [Buff查看中, 设置Buff查看中] = useState(false)
+  const [首页跟随, 设置首页跟随] = useState(读取跟随最后模拟)
   const { 列表: 不推迟列表 } = use不推迟技能(心法数据.名称)
   const 工具区域编号 = useId()
 
@@ -378,6 +380,22 @@ function CycleModalHeader(props: CycleModalHeaderProps) {
               onChange={(e) => 更新显示技能伤害?.(e?.target?.checked)}
             >
               显示伤害
+            </Checkbox>
+          </Tooltip>
+        </div>
+        <div className={styles.btnItem}>
+          <Tooltip
+            title={`勾选后，每次模拟完（停 2 秒）和关掉模拟器时，把当前循环存成「${最后模拟循环名}」自定义循环，首页按它算 DPS（奇穴、秘籍也用模拟器里的）。首页循环下拉里可以切回别的循环。`}
+          >
+            <Checkbox
+              style={{ fontWeight: 400 }}
+              checked={首页跟随}
+              onChange={(e) => {
+                设置首页跟随(e.target.checked)
+                保存跟随最后模拟(e.target.checked)
+              }}
+            >
+              首页跟随
             </Checkbox>
           </Tooltip>
         </div>
