@@ -206,7 +206,8 @@ function 结果内容({ 结果 }: { 结果: 查看结果 }) {
         {结果.位置
           ? `按当前循环第 ${结果.位置} 个（第 ${结果.释放秒.toFixed(2)} 秒）这次释放算`
           : `当前循环里没有这个技能，按接在最后（第 ${结果.释放秒.toFixed(2)} 秒）放一次算`}
-        ，奇穴秘籍不同结果会不同
+        ，奇穴秘籍不同结果会不同。标「奇穴」的是和已选奇穴同名的
+        Buff，多半是那个奇穴在这个技能上触发的
       </div>
       {!结果.变动.length ? <div className={styles.空}>这次释放没有带来 Buff 变化</div> : null}
       {自身.length ? <分组 标题='自身' 列表={自身} /> : null}
@@ -229,7 +230,10 @@ function 分组({ 标题, 列表 }: { 标题: string; 列表: Buff变动[] }) {
       {列表.map((项) => (
         <div key={项.对象 + 项.名称} className={styles.行}>
           {项.图标 ? <img src={项.图标} alt='' /> : <span className={styles.无图标} />}
-          <span className={styles.名称}>{项.名称}</span>
+          <span className={styles.名称}>
+            {项.名称}
+            {项.奇穴 ? <span className={styles.奇穴}>奇穴</span> : null}
+          </span>
           <span className={`${styles.类型} ${类型样式[项.类型]}`}>{项.类型}</span>
           <span className={styles.数值}>
             {项.类型 === '消耗'
@@ -237,6 +241,7 @@ function 分组({ 标题, 列表 }: { 标题: string; 列表: Buff变动[] }) {
                 ? `剩 ${项.层数} 层`
                 : '没了'
               : [
+                  项.延迟秒 ? `${项.延迟秒} 秒后` : '',
                   项.最大层数 && 项.最大层数 > 1 ? `${项.层数}/${项.最大层数} 层` : '',
                   项.持续秒 ? `${项.持续秒} 秒` : '常驻',
                 ]
