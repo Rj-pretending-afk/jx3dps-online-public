@@ -1,5 +1,6 @@
 import type { RootState } from '@/store'
 import type { 选中秘籍信息 } from '@/@types/秘籍'
+import type { 技能位置 } from '../../通用函数/技能位置'
 
 export type 方案类型 = '一键' | '二键' | '伪一键' | '多段'
 /** 起手宏和循环宏之外，最多再加几个 */
@@ -104,6 +105,15 @@ export interface 方案请求 {
   种子?: number
 }
 
+/** 循环里设了贴左 / 中间 / 贴右的技能，打出来有几次在那个位置 */
+export interface 位置说明 {
+  技能: string
+  要: 技能位置
+  实际: Record<技能位置, number>
+  /** 有几次是宏放的；宏看不到 GCD 还剩多久，位置只能碰巧对上 */
+  宏放: number
+}
+
 export interface 方案按键结果 extends 方案按键 {
   /** 这个键在按法里一共放了多少个技能 */
   释放次数: number
@@ -203,6 +213,7 @@ export interface 方案结果 {
   改过?: boolean
   /** 只打起点时才有：每个宏里一次都没放出来的行，次序和存档一致 */
   没放的行?: { 宏: string[][]; 辅: string[][] }
+  位置?: 位置说明[]
   手打: 手打结果[]
   辅助: 辅助宏结果[]
   建议: 手打建议[]

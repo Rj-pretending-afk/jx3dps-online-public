@@ -38,6 +38,7 @@ import 改宏 from './改宏'
 import { 停止改宏, 取草稿存储, 模拟改宏, 订阅改宏, 读取改宏 } from './改宏任务'
 import { 结果候选 } from '../../宏解释/方案/候选'
 import { 指纹 } from '@/工具函数/指纹'
+import { 技能位置列表, 读位置, 转换旧G延迟 } from '../../通用函数/技能位置'
 import { 宏标题, 换宏说明, 时机说法, 条件说法, 键号 } from './说明'
 import { 取宏库 } from '../宏库/存储'
 import type { 新宏套 } from '../宏库/存储'
@@ -279,6 +280,8 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
               数据.增益数据,
               数据.当前输出计算目标名称,
               数据.特殊配置,
+              // 设了位置的循环以前没按位置算，不接着旧记录
+              ...(请求.循环.some((项) => 读位置(转换旧G延迟(项))) ? ['按位置'] : []),
             ]),
           )
         : '',
@@ -705,6 +708,39 @@ export default function 自动出宏({ open, 模拟信息, onClose }: 自动出�
                 <用法列表 用法={项.用法} />
               </div>
             ))}
+          </div>
+        )}
+        {!!结果.位置?.length && (
+          <div className={styles.辅助宏}>
+            <span>GCD 内位置</span>
+            {结果.位置.map(({ 技能, 要, 实际, 宏放 }) => {
+              const 共 = 实际.贴左 + 实际.中间 + 实际.贴右
+              const 其他 = 技能位置列表.filter((项) => 项 !== 要 && 实际[项])
+              return (
+                <div key={技能} className={styles.分工行}>
+                  <span>
+                    {技能} 设的是{要}，{共} 次里 {实际[要]} 次对上
+                    {其他.length > 0 &&
+                      `（另外${其他.map((项) => ` ${项} ${实际[项]} 次`).join('、')}）`}
+                  </span>
+                  {宏放 > 0 && 其他.length > 0 && (
+                    <>
+                      <span className={styles.说明}>
+                        宏里轮到它、条件成立就会放，没有条件能看 GCD 还剩多久。想每次都{要}
+                        ，要自己按
+                      </span>
+                      <Button
+                        size='small'
+                        disabled={运行中 || 设置.手打技能.includes(技能)}
+                        onClick={() => 更改({ 手打技能: [...设置.手打技能, 技能] })}
+                      >
+                        改成手打
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
         {结果.建议.length > 0 && (
